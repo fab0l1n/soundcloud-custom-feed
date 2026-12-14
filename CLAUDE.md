@@ -5,7 +5,7 @@ Firefox MV3 extension that adds a "Custom Feed" page to soundcloud.com. See
 covers *why* it is built the way it is. Most of it was learned the hard way, so
 read it before "cleaning up" anything that looks odd.
 
-Status: v1.0.1, signed via AMO's **unlisted** channel ("On your own"). It has
+Status: v1.0.2. Distributed via AMO's **unlisted** channel ("On your own"); the last signed version is 1.0.0 (1.0.1 was never signed). It has
 no public listing, on purpose.
 
 ## Layout
