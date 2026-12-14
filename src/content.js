@@ -610,21 +610,32 @@
     if (overlayEl && overlayEl.style.display !== 'none') positionOverlay();
   });
 
-  // Safe for both text content and quoted attribute values. The earlier
-  // textContent -> innerHTML trick only escaped & < >, not quotes, so an
-  // uploader-chosen track title or genre containing `"` could close a
-  // title="..." / data-genre="..." attribute and add attributes of its own.
-  const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  function escapeHtml(str) {
-    return (str == null ? '' : String(str)).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+  // Every element is built with DOM calls, never from HTML strings, so text
+  // written by uploaders (titles, genres, usernames) can only ever become text:
+  // children given as strings are added as text nodes, and attribute values go
+  // through setAttribute. This also keeps AMO's linter free of innerHTML
+  // warnings. `attrs` keys are attribute names, plus `className` and `dataset`;
+  // null/false values are skipped, and true sets an empty (boolean) attribute.
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value == null || value === false) continue;
+      if (key === 'className') node.className = value;
+      else if (key === 'dataset') Object.assign(node.dataset, value);
+      else node.setAttribute(key, value === true ? '' : String(value));
+    }
+    for (const child of children.flat(Infinity)) {
+      if (child == null || child === false || child === '') continue;
+      node.append(child); // strings become text nodes
+    }
+    return node;
   }
 
-  // For URLs from the API that go into href/src: only https is allowed (so a
-  // `javascript:` value can never become a link), and the result is escaped
-  // like any other attribute value. Returns '' for anything else.
+  // For URLs from the API that go into href/src: only https is allowed, so a
+  // `javascript:` value can never become a link. Returns '' for anything else.
   function safeUrl(url) {
     const s = url == null ? '' : String(url);
-    return /^https:\/\//i.test(s) ? escapeHtml(s) : '';
+    return /^https:\/\//i.test(s) ? s : '';
   }
 
   // The track's own page shows `display_date` ("posted"), which can drift
@@ -707,19 +718,35 @@
     return d;
   }
 
-  // Markup for one date field: the visible text input (accepting either
-  // dd.mm.yyyy or a plain number of days ago -- see parseDateFilter), plus a
-  // hidden native <input type="date"> + calendar button used only to borrow
-  // the browser's own date picker (wired up at the end of buildOverlay()).
+  // One date field: the visible text input (accepting either dd.mm.yyyy or a
+  // plain number of days ago -- see parseDateFilter), plus a hidden native
+  // <input type="date"> + calendar button used only to borrow the browser's
+  // own date picker (wired up at the end of buildOverlay()).
   // `id` becomes the text input's id; the native input's id is `${id}-native`.
-  function dateFieldHtml(id) {
-    return `
-      <span class="sc-filter-date-input-wrap">
-        <input type="text" id="${id}" class="sc-filter-date-text" placeholder="dd.mm.yyyy or days" maxlength="10" />
-        <input type="date" id="${id}-native" class="sc-filter-date-native-hidden" tabindex="-1" aria-hidden="true" />
-        <button type="button" class="sc-filter-date-picker-btn" data-target="${id}" aria-label="Pick date">${ICONS.calendar}</button>
-      </span>
-    `;
+  function dateField(id) {
+    return el(
+      'span',
+      { className: 'sc-filter-date-input-wrap' },
+      el('input', {
+        type: 'text',
+        id,
+        className: 'sc-filter-date-text',
+        placeholder: 'dd.mm.yyyy or days',
+        maxlength: '10',
+      }),
+      el('input', {
+        type: 'date',
+        id: `${id}-native`,
+        className: 'sc-filter-date-native-hidden',
+        tabindex: '-1',
+        'aria-hidden': 'true',
+      }),
+      el(
+        'button',
+        { type: 'button', className: 'sc-filter-date-picker-btn', 'data-target': id, 'aria-label': 'Pick date' },
+        icon('calendar')
+      )
+    );
   }
 
   // In-page replacement for window.prompt(), used for naming playlists and
@@ -742,23 +769,22 @@
     return new Promise((resolve) => {
       const previouslyFocused = document.activeElement;
 
-      const backdrop = document.createElement('div');
-      backdrop.className = 'sc-filter-modal-backdrop';
-      backdrop.innerHTML = `
-        <div class="sc-filter-modal" role="dialog" aria-modal="true">
-          <label class="sc-filter-modal-label" for="sc-filter-modal-input">${escapeHtml(message)}</label>
-          <input type="text" id="sc-filter-modal-input" class="sc-filter-modal-input" />
-          <div class="sc-filter-modal-actions">
-            <button type="button" class="sc-filter-modal-cancel">Cancel</button>
-            <button type="button" class="sc-filter-modal-ok sc-filter-primary-btn">OK</button>
-          </div>
-        </div>
-      `;
-
-      const input = backdrop.querySelector('.sc-filter-modal-input');
+      const input = el('input', { type: 'text', id: 'sc-filter-modal-input', className: 'sc-filter-modal-input' });
       input.value = defaultValue;
+      const cancelBtn = el('button', { type: 'button', className: 'sc-filter-modal-cancel' }, 'Cancel');
+      const okBtn = el('button', { type: 'button', className: 'sc-filter-modal-ok sc-filter-primary-btn' }, 'OK');
+      const backdrop = el(
+        'div',
+        { className: 'sc-filter-modal-backdrop' },
+        el(
+          'div',
+          { className: 'sc-filter-modal', role: 'dialog', 'aria-modal': 'true' },
+          el('label', { className: 'sc-filter-modal-label', for: 'sc-filter-modal-input' }, message),
+          input,
+          el('div', { className: 'sc-filter-modal-actions' }, cancelBtn, okBtn)
+        )
+      );
 
-      const okBtn = backdrop.querySelector('.sc-filter-modal-ok');
       const normalize = (s) => (s || '').trim().toLowerCase();
       const normalizedExisting = existingNames.map(normalize).filter(Boolean);
       const syncOkLabel = () => {
@@ -783,7 +809,7 @@
       };
 
       okBtn.addEventListener('click', () => close(input.value));
-      backdrop.querySelector('.sc-filter-modal-cancel').addEventListener('click', () => close(null));
+      cancelBtn.addEventListener('click', () => close(null));
       // Clicking the backdrop itself cancels, but clicks inside the dialog
       // must not bubble up into that.
       backdrop.addEventListener('click', (e) => {
@@ -862,7 +888,7 @@
 
     const hide = () => {
       box.hidden = true;
-      box.innerHTML = '';
+      box.replaceChildren();
     };
     if (!genreSuggestionsOpen) return hide();
 
@@ -881,21 +907,19 @@
     const remaining = pageState.topGenres.filter((g) => !tokens.has(g.toLowerCase()));
     if (!remaining.length) return hide();
 
-    box.innerHTML = remaining
-      .map(
-        (g) =>
-          `<button type="button" class="sc-filter-genre-suggestion" data-genre="${escapeHtml(g)}">${escapeHtml(g)}</button>`
-      )
-      .join('');
+    box.replaceChildren(
+      ...remaining.map((g) => {
+        const btn = el('button', { type: 'button', className: 'sc-filter-genre-suggestion' }, g);
+        // mousedown, not click: the field's blur fires first on click and would
+        // have closed the list (and removed this button) before click landed.
+        btn.addEventListener('mousedown', (e) => {
+          e.preventDefault(); // keeps focus in the input
+          addGenreToFilter(g);
+        });
+        return btn;
+      })
+    );
     box.hidden = false;
-    box.querySelectorAll('.sc-filter-genre-suggestion').forEach((btn) => {
-      // mousedown, not click: the field's blur fires first on click and would
-      // have closed the list (and removed this button) before click landed.
-      btn.addEventListener('mousedown', (e) => {
-        e.preventDefault(); // keeps focus in the input
-        addGenreToFilter(btn.dataset.genre);
-      });
-    });
   }
 
   // Delays calling fn until `delay` ms have passed with no further calls --
@@ -1001,19 +1025,23 @@
     renderPresets();
   }
 
+  // One chip in a preset row (filter presets and profile presets alike).
+  function presetChip(preset, selectedId, onSelect) {
+    const selected = selectedId === preset.id ? ' sc-filter-preset-selected' : '';
+    const btn = el(
+      'button',
+      { type: 'button', className: `sc-filter-preset-chip${selected}`, dataset: { presetId: preset.id } },
+      preset.name
+    );
+    btn.addEventListener('click', () => onSelect(preset.id));
+    return btn;
+  }
+
   function renderPresets() {
     const listEl = overlayEl.querySelector('#sc-filter-presets-list');
     if (!listEl) return;
     const chips = [{ id: 'clear', name: 'Clear' }, ...pageState.presets];
-    listEl.innerHTML = chips
-      .map((p) => {
-        const selected = pageState.selectedPresetId === p.id ? ' sc-filter-preset-selected' : '';
-        return `<button type="button" class="sc-filter-preset-chip${selected}" data-preset-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`;
-      })
-      .join('');
-    listEl.querySelectorAll('.sc-filter-preset-chip').forEach((btn) => {
-      btn.addEventListener('click', () => applyPresetById(btn.dataset.presetId));
-    });
+    listEl.replaceChildren(...chips.map((p) => presetChip(p, pageState.selectedPresetId, applyPresetById)));
     const removeBtn = overlayEl.querySelector('#sc-filter-preset-remove');
     if (removeBtn) {
       removeBtn.disabled = !pageState.selectedPresetId || pageState.selectedPresetId === 'clear';
@@ -1168,15 +1196,9 @@
       { id: 'all', name: `All (${pageState.followings.length})` },
       ...pageState.profilePresets,
     ];
-    listEl.innerHTML = chips
-      .map((p) => {
-        const selected = pageState.selectedProfilePresetId === p.id ? ' sc-filter-preset-selected' : '';
-        return `<button type="button" class="sc-filter-preset-chip${selected}" data-preset-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`;
-      })
-      .join('');
-    listEl.querySelectorAll('.sc-filter-preset-chip').forEach((btn) => {
-      btn.addEventListener('click', () => applyProfilePresetById(btn.dataset.presetId));
-    });
+    listEl.replaceChildren(
+      ...chips.map((p) => presetChip(p, pageState.selectedProfilePresetId, applyProfilePresetById))
+    );
     const removeBtn = overlayEl.querySelector('#sc-filter-profile-preset-remove');
     if (removeBtn) {
       removeBtn.disabled =
@@ -1237,156 +1259,258 @@
     renderProfilePresets();
   }
 
+  // Small builders for the repeated parts of the page markup below.
+  function presetsBlock(prefix, addTitle, addLabel, removeTitle, removeLabel) {
+    return el(
+      'div',
+      { className: 'sc-filter-presets' },
+      el(
+        'div',
+        { className: 'sc-filter-presets-header' },
+        el('span', { className: 'sc-filter-subfield-label' }, 'Presets'),
+        el(
+          'div',
+          { className: 'sc-filter-presets-actions' },
+          el(
+            'button',
+            { type: 'button', id: `${prefix}-add`, className: 'sc-filter-preset-icon-btn', title: addTitle, 'aria-label': addLabel },
+            '+'
+          ),
+          el(
+            'button',
+            {
+              type: 'button',
+              id: `${prefix}-remove`,
+              className: 'sc-filter-preset-icon-btn',
+              title: removeTitle,
+              'aria-label': removeLabel,
+              disabled: true,
+            },
+            '−'
+          )
+        )
+      ),
+      el(
+        'div',
+        { className: 'sc-filter-presets-scroll' },
+        el('div', { id: `${prefix}s-list`, className: 'sc-filter-presets-list' })
+      )
+    );
+  }
+
+  function subfield(label, ...content) {
+    return el('div', { className: 'sc-filter-subfield' }, el('span', { className: 'sc-filter-subfield-label' }, label), ...content);
+  }
+
+  function rangeRow(from, to) {
+    return el('div', { className: 'sc-filter-range-row' }, from, el('span', null, '–'), to);
+  }
+
+  function sortOption(value, label) {
+    return el('option', { value }, label);
+  }
+
+  // The whole Custom Feed page: controls on the left, results on the right.
+  function buildOverlayBody() {
+    const profilesColumn = el(
+      'div',
+      { className: 'sc-filter-controls-col sc-filter-col-profiles' },
+      el(
+        'div',
+        { className: 'sc-filter-field' },
+        el('label', null, 'Feed'),
+        presetsBlock(
+          'sc-filter-profile-preset',
+          'Save current profile selection as a new preset',
+          'Add profile preset',
+          'Remove selected profile preset',
+          'Remove profile preset'
+        ),
+        el('span', { className: 'sc-filter-subfield-label' }, 'Profiles you follow'),
+        el(
+          'div',
+          { id: 'sc-filter-profile-search-wrap' },
+          el('input', { id: 'sc-filter-profile-search', type: 'text', placeholder: 'Search followed profiles...' }),
+          el('button', { id: 'sc-filter-refresh-followings', title: 'Refresh followings list' }, '↻')
+        ),
+        el('div', { id: 'sc-filter-profile-list', className: 'sc-filter-profile-list' })
+      ),
+      el(
+        'div',
+        { className: 'sc-filter-field' },
+        el('label', null, 'Match mode'),
+        el(
+          'div',
+          { className: 'sc-filter-mode' },
+          el(
+            'label',
+            null,
+            el('input', { type: 'radio', name: 'sc-filter-mode', value: 'OR', checked: true }),
+            ' Any selected profile liked it (OR)'
+          ),
+          el(
+            'label',
+            null,
+            el('input', { type: 'radio', name: 'sc-filter-mode', value: 'AND' }),
+            ' All selected profiles liked it (AND)'
+          )
+        )
+      ),
+      el(
+        'div',
+        { className: 'sc-filter-field' },
+        el('label', null, 'Max tracks fetched per profile'),
+        el('input', {
+          type: 'number',
+          min: '1',
+          step: '1',
+          id: 'sc-filter-max-per-profile',
+          className: 'sc-filter-text-input',
+          value: '500',
+          placeholder: 'fetching all songs may take a while',
+        })
+      ),
+      el(
+        'button',
+        { id: 'sc-filter-load', className: 'sc-filter-primary-btn' },
+        el('span', { className: 'sc-filter-btn-label' }, 'Load tracks'),
+        el('span', { className: 'sc-filter-spinner', hidden: true })
+      ),
+      el('div', { id: 'sc-filter-status' })
+    );
+
+    const filtersColumn = el(
+      'div',
+      { className: 'sc-filter-controls-col sc-filter-col-filters' },
+      el(
+        'div',
+        { className: 'sc-filter-field sc-filter-filters', id: 'sc-filter-filters' },
+        el('label', null, 'Filters (applied to loaded tracks)'),
+        presetsBlock(
+          'sc-filter-preset',
+          'Save current filters as a new preset',
+          'Add preset',
+          'Remove selected preset',
+          'Remove preset'
+        ),
+        subfield('Posted between', rangeRow(dateField('sc-filter-date-from'), dateField('sc-filter-date-to'))),
+        subfield(
+          'Likes',
+          rangeRow(
+            el('input', { type: 'number', min: '0', id: 'sc-filter-likes-min', placeholder: 'min' }),
+            el('input', { type: 'number', min: '0', id: 'sc-filter-likes-max', placeholder: 'max' })
+          )
+        ),
+        subfield(
+          'Plays',
+          rangeRow(
+            el('input', { type: 'number', min: '0', id: 'sc-filter-plays-min', placeholder: 'min' }),
+            el('input', { type: 'number', min: '0', id: 'sc-filter-plays-max', placeholder: 'max' })
+          )
+        ),
+        subfield(
+          'Duration',
+          rangeRow(
+            el('input', { type: 'text', id: 'sc-filter-duration-min', placeholder: 'e.g. 2[:30]' }),
+            el('input', { type: 'text', id: 'sc-filter-duration-max', placeholder: 'e.g. 6[:00]' })
+          )
+        ),
+        subfield(
+          'Text search',
+          el('input', { type: 'text', id: 'sc-filter-title', placeholder: 'all words must match', className: 'sc-filter-text-input' })
+        ),
+        subfield(
+          'Genre / tag contains',
+          el('input', {
+            type: 'text',
+            id: 'sc-filter-genre',
+            placeholder: 'e.g. house, techno',
+            className: 'sc-filter-text-input',
+            autocomplete: 'off',
+          }),
+          el('div', { id: 'sc-filter-genre-suggestions', className: 'sc-filter-genre-suggestions', hidden: true })
+        )
+      )
+    );
+
+    const resultsHeader = el(
+      'div',
+      { id: 'sc-filter-results-header', style: 'display:none;' },
+      el(
+        'div',
+        { className: 'sc-filter-results-count-sort' },
+        el('span', { id: 'sc-filter-results-count' }),
+        el(
+          'div',
+          { className: 'sc-filter-results-sort' },
+          el('label', { for: 'sc-filter-sort' }, 'Sort by'),
+          el(
+            'select',
+            { id: 'sc-filter-sort' },
+            sortOption('newest', 'Newest'),
+            sortOption('oldest', 'Oldest'),
+            sortOption('recently_liked', 'Recently liked'),
+            sortOption('most_likes', 'Most likes'),
+            sortOption('most_plays', 'Most plays'),
+            sortOption('longest', 'Longest'),
+            sortOption('shortest', 'Shortest'),
+            sortOption('liked_by', 'Liked by'),
+            sortOption('shuffle', 'Shuffle')
+          ),
+          el('input', {
+            type: 'number',
+            min: '1',
+            step: '1',
+            id: 'sc-filter-limit',
+            className: 'sc-filter-limit-input',
+            placeholder: 'Limit',
+            title: 'Show only the top N results',
+          }),
+          el(
+            'div',
+            { className: 'sc-filter-skip-controls' },
+            el(
+              'button',
+              { type: 'button', id: 'sc-filter-prev', className: 'sc-filter-skip-btn', title: 'Previous track', 'aria-label': 'Previous track' },
+              icon('prev')
+            ),
+            el(
+              'button',
+              { type: 'button', id: 'sc-filter-next', className: 'sc-filter-skip-btn', title: 'Next track', 'aria-label': 'Next track' },
+              icon('next')
+            )
+          ),
+          el(
+            'label',
+            { className: 'sc-filter-continuous-row' },
+            el('input', { type: 'checkbox', id: 'sc-filter-continuous-playback', checked: true }),
+            ' Continuous playback'
+          )
+        )
+      ),
+      el(
+        'div',
+        { className: 'sc-filter-save' },
+        el('button', { id: 'sc-filter-save-btn', className: 'sc-filter-primary-btn' }, 'Save as Playlist')
+      )
+    );
+
+    return el(
+      'div',
+      { className: 'sc-filter-body' },
+      el('div', { className: 'sc-filter-controls' }, profilesColumn, filtersColumn),
+      el(
+        'div',
+        { className: 'sc-filter-results' },
+        el('div', { id: 'sc-filter-embedded-player', className: 'sc-filter-embedded-player' }),
+        resultsHeader,
+        el('div', { id: 'sc-filter-results-list' })
+      )
+    );
+  }
+
   function buildOverlay() {
-    overlayEl = document.createElement('div');
-    overlayEl.id = 'sc-filter-overlay';
-    overlayEl.innerHTML = `
-      <div class="sc-filter-body">
-        <div class="sc-filter-controls">
-          <div class="sc-filter-controls-col sc-filter-col-profiles">
-            <div class="sc-filter-field">
-              <label>Feed</label>
-
-              <div class="sc-filter-presets">
-                <div class="sc-filter-presets-header">
-                  <span class="sc-filter-subfield-label">Presets</span>
-                  <div class="sc-filter-presets-actions">
-                    <button type="button" id="sc-filter-profile-preset-add" class="sc-filter-preset-icon-btn" title="Save current profile selection as a new preset" aria-label="Add profile preset">+</button>
-                    <button type="button" id="sc-filter-profile-preset-remove" class="sc-filter-preset-icon-btn" title="Remove selected profile preset" aria-label="Remove profile preset" disabled>&minus;</button>
-                  </div>
-                </div>
-                <div class="sc-filter-presets-scroll">
-                  <div id="sc-filter-profile-presets-list" class="sc-filter-presets-list"></div>
-                </div>
-              </div>
-
-              <span class="sc-filter-subfield-label">Profiles you follow</span>
-              <div id="sc-filter-profile-search-wrap">
-                <input id="sc-filter-profile-search" type="text" placeholder="Search followed profiles..." />
-                <button id="sc-filter-refresh-followings" title="Refresh followings list">&#8635;</button>
-              </div>
-              <div id="sc-filter-profile-list" class="sc-filter-profile-list"></div>
-            </div>
-            <div class="sc-filter-field">
-              <label>Match mode</label>
-              <div class="sc-filter-mode">
-                <label><input type="radio" name="sc-filter-mode" value="OR" checked /> Any selected profile liked it (OR)</label>
-                <label><input type="radio" name="sc-filter-mode" value="AND" /> All selected profiles liked it (AND)</label>
-              </div>
-            </div>
-            <div class="sc-filter-field">
-              <label>Max tracks fetched per profile</label>
-              <input type="number" min="1" step="1" id="sc-filter-max-per-profile" class="sc-filter-text-input" value="500" placeholder="fetching all songs may take a while" />
-            </div>
-            <button id="sc-filter-load" class="sc-filter-primary-btn">
-              <span class="sc-filter-btn-label">Load tracks</span>
-              <span class="sc-filter-spinner" hidden></span>
-            </button>
-            <div id="sc-filter-status"></div>
-          </div>
-
-          <div class="sc-filter-controls-col sc-filter-col-filters">
-            <div class="sc-filter-field sc-filter-filters" id="sc-filter-filters">
-              <label>Filters (applied to loaded tracks)</label>
-
-              <div class="sc-filter-presets">
-                <div class="sc-filter-presets-header">
-                  <span class="sc-filter-subfield-label">Presets</span>
-                  <div class="sc-filter-presets-actions">
-                    <button type="button" id="sc-filter-preset-add" class="sc-filter-preset-icon-btn" title="Save current filters as a new preset" aria-label="Add preset">+</button>
-                    <button type="button" id="sc-filter-preset-remove" class="sc-filter-preset-icon-btn" title="Remove selected preset" aria-label="Remove preset" disabled>&minus;</button>
-                  </div>
-                </div>
-                <div class="sc-filter-presets-scroll">
-                  <div id="sc-filter-presets-list" class="sc-filter-presets-list"></div>
-                </div>
-              </div>
-
-              <div class="sc-filter-subfield">
-                <span class="sc-filter-subfield-label">Posted between</span>
-                <div class="sc-filter-range-row">
-                  ${dateFieldHtml('sc-filter-date-from')}
-                  <span>&ndash;</span>
-                  ${dateFieldHtml('sc-filter-date-to')}
-                </div>
-              </div>
-
-              <div class="sc-filter-subfield">
-                <span class="sc-filter-subfield-label">Likes</span>
-                <div class="sc-filter-range-row">
-                  <input type="number" min="0" id="sc-filter-likes-min" placeholder="min" />
-                  <span>&ndash;</span>
-                  <input type="number" min="0" id="sc-filter-likes-max" placeholder="max" />
-                </div>
-              </div>
-
-              <div class="sc-filter-subfield">
-                <span class="sc-filter-subfield-label">Plays</span>
-                <div class="sc-filter-range-row">
-                  <input type="number" min="0" id="sc-filter-plays-min" placeholder="min" />
-                  <span>&ndash;</span>
-                  <input type="number" min="0" id="sc-filter-plays-max" placeholder="max" />
-                </div>
-              </div>
-
-              <div class="sc-filter-subfield">
-                <span class="sc-filter-subfield-label">Duration</span>
-                <div class="sc-filter-range-row">
-                  <input type="text" id="sc-filter-duration-min" placeholder="e.g. 2[:30]" />
-                  <span>&ndash;</span>
-                  <input type="text" id="sc-filter-duration-max" placeholder="e.g. 6[:00]" />
-                </div>
-              </div>
-
-              <div class="sc-filter-subfield">
-                <span class="sc-filter-subfield-label">Text search</span>
-                <input type="text" id="sc-filter-title" placeholder="all words must match" class="sc-filter-text-input" />
-              </div>
-
-              <div class="sc-filter-subfield">
-                <span class="sc-filter-subfield-label">Genre / tag contains</span>
-                <input type="text" id="sc-filter-genre" placeholder="e.g. house, techno" class="sc-filter-text-input" autocomplete="off" />
-                <div id="sc-filter-genre-suggestions" class="sc-filter-genre-suggestions" hidden></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="sc-filter-results">
-          <div id="sc-filter-embedded-player" class="sc-filter-embedded-player"></div>
-          <div id="sc-filter-results-header" style="display:none;">
-            <div class="sc-filter-results-count-sort">
-              <span id="sc-filter-results-count"></span>
-              <div class="sc-filter-results-sort">
-                <label for="sc-filter-sort">Sort by</label>
-                <select id="sc-filter-sort">
-                  <option value="newest">Newest</option>
-                  <option value="oldest">Oldest</option>
-                  <option value="recently_liked">Recently liked</option>
-                  <option value="most_likes">Most likes</option>
-                  <option value="most_plays">Most plays</option>
-                  <option value="longest">Longest</option>
-                  <option value="shortest">Shortest</option>
-                  <option value="liked_by">Liked by</option>
-                  <option value="shuffle">Shuffle</option>
-                </select>
-                <input type="number" min="1" step="1" id="sc-filter-limit" class="sc-filter-limit-input" placeholder="Limit" title="Show only the top N results" />
-                <div class="sc-filter-skip-controls">
-                  <button type="button" id="sc-filter-prev" class="sc-filter-skip-btn" title="Previous track" aria-label="Previous track">${ICONS.prev}</button>
-                  <button type="button" id="sc-filter-next" class="sc-filter-skip-btn" title="Next track" aria-label="Next track">${ICONS.next}</button>
-                </div>
-                <label class="sc-filter-continuous-row">
-                  <input type="checkbox" id="sc-filter-continuous-playback" checked /> Continuous playback
-                </label>
-              </div>
-            </div>
-            <div class="sc-filter-save">
-              <button id="sc-filter-save-btn" class="sc-filter-primary-btn">Save as Playlist</button>
-            </div>
-          </div>
-          <div id="sc-filter-results-list"></div>
-        </div>
-      </div>
-    `;
+    overlayEl = el('div', { id: 'sc-filter-overlay' }, buildOverlayBody());
     document.body.appendChild(overlayEl);
 
     overlayEl.querySelector('#sc-filter-refresh-followings').addEventListener('click', () => loadFollowings(true));
@@ -1459,7 +1583,7 @@
     });
 
     // Each dd.mm.yyyy text field above is paired with a hidden native
-    // <input type="date"> (see dateFieldHtml()) purely so we can borrow its
+    // <input type="date"> (see dateField()) purely so we can borrow its
     // built-in calendar picker via showPicker(). The native input's own
     // yyyy-mm-dd value is never read directly for filtering -- on 'change'
     // it's converted to dd.mm.yyyy and written into the visible text field,
@@ -1549,7 +1673,7 @@
     const refreshBtn = overlayEl.querySelector('#sc-filter-refresh-followings');
     const listEl = overlayEl.querySelector('#sc-filter-profile-list');
     refreshBtn.disabled = true;
-    listEl.innerHTML = '<div class="sc-filter-empty-state">Loading followed profiles...</div>';
+    listEl.replaceChildren(el('div', { className: 'sc-filter-empty-state' }, 'Loading followed profiles...'));
     setStatus('Loading your followings...');
     try {
       const me = await getMe();
@@ -1567,7 +1691,7 @@
       // "Loading..." text would linger after a successful load.
       setStatus('');
     } catch (e) {
-      listEl.innerHTML = '';
+      listEl.replaceChildren();
       renderProfilePresets();
       setStatus(`Failed to load followings: ${e.message}`, true);
     } finally {
@@ -1578,20 +1702,26 @@
   function renderProfileList() {
     const listEl = overlayEl.querySelector('#sc-filter-profile-list');
     const query = overlayEl.querySelector('#sc-filter-profile-search').value.trim().toLowerCase();
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
     pageState.followings
       .filter((u) => !query || (u.username || '').toLowerCase().includes(query))
       .forEach((u) => {
         const isMe = u.id === pageState.meId;
-        const row = document.createElement('label');
-        row.className = isMe ? 'sc-filter-profile-row sc-filter-profile-row-me' : 'sc-filter-profile-row';
         const avatar = safeUrl((u.avatar_url || '').replace('-large', '-t50x50'));
-        row.innerHTML = `
-          <input type="checkbox" data-id="${escapeHtml(u.id)}"${pageState.selectedIds.has(u.id) ? 'checked' : ''}/>
-          <span class="sc-filter-profile-avatar">${avatar ? `<img src="${avatar}" alt="" loading="lazy" />` : ''}</span>
-          <span class="sc-filter-profile-username">${escapeHtml(u.username)}${isMe ? ' (You)' : ''}</span>
-        `;
-        row.querySelector('input').addEventListener('change', (e) => {
+        const checkbox = el('input', { type: 'checkbox', dataset: { id: u.id } });
+        checkbox.checked = pageState.selectedIds.has(u.id);
+        const row = el(
+          'label',
+          { className: isMe ? 'sc-filter-profile-row sc-filter-profile-row-me' : 'sc-filter-profile-row' },
+          checkbox,
+          el(
+            'span',
+            { className: 'sc-filter-profile-avatar' },
+            avatar && el('img', { src: avatar, alt: '', loading: 'lazy' })
+          ),
+          el('span', { className: 'sc-filter-profile-username' }, `${u.username || ''}${isMe ? ' (You)' : ''}`)
+        );
+        checkbox.addEventListener('change', (e) => {
           if (e.target.checked) pageState.selectedIds.add(u.id);
           else pageState.selectedIds.delete(u.id);
         });
@@ -1833,24 +1963,41 @@
     return num.toLocaleString('en');
   }
 
+  // [viewBox, path data] for each icon; icon(name) builds a fresh <svg>.
   const ICONS = {
-    plays: '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M12.3 7.58a.5.5 0 0 1 0 .84L5.75 12.5a.5.5 0 0 1-.75-.42v-8.2a.5.5 0 0 1 .75-.42l6.55 4.1Z" fill="currentColor"/></svg>',
+    plays: ['0 0 16 16', ['M12.3 7.58a.5.5 0 0 1 0 .84L5.75 12.5a.5.5 0 0 1-.75-.42v-8.2a.5.5 0 0 1 .75-.42l6.55 4.1Z']],
     likes:
-      '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M8 5c.65-1.3 1.6-2 2.9-2 2 0 3.4 1.66 3 4-.3 1.56-2.3 3.9-5.9 7-3.7-3.1-5.7-5.44-5.9-7-.25-2.34.95-4 3-4 1.3 0 2.3.7 2.9 2Z" fill="currentColor"/></svg>',
+      ['0 0 16 16', ['M8 5c.65-1.3 1.6-2 2.9-2 2 0 3.4 1.66 3 4-.3 1.56-2.3 3.9-5.9 7-3.7-3.1-5.7-5.44-5.9-7-.25-2.34.95-4 3-4 1.3 0 2.3.7 2.9 2Z']],
     reposts:
-      '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M4 3h5.5a2 2 0 0 1 2 2v3.5h-1.5V5a.5.5 0 0 0-.5-.5H4.8l1.35 1.35-1.06 1.06L2 4.8l3.1-3.1L6.15 2.75 4 3Z" fill="currentColor"/><path d="M12 13H6.5a2 2 0 0 1-2-2V7.5h1.5V11a.5.5 0 0 0 .5.5h5.2l-1.35-1.35 1.06-1.06L14 12.2l-3.1 3.1-1.06-1.06L12 13Z" fill="currentColor"/></svg>',
+      ['0 0 16 16', ['M4 3h5.5a2 2 0 0 1 2 2v3.5h-1.5V5a.5.5 0 0 0-.5-.5H4.8l1.35 1.35-1.06 1.06L2 4.8l3.1-3.1L6.15 2.75 4 3Z', 'M12 13H6.5a2 2 0 0 1-2-2V7.5h1.5V11a.5.5 0 0 0 .5.5h5.2l-1.35-1.35 1.06-1.06L14 12.2l-3.1 3.1-1.06-1.06L12 13Z']],
     comments:
-      '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M2 2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2v1.9a.5.5 0 0 0 .78.42L8.3 12H14a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1H2Z" fill="currentColor"/></svg>',
-    play: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M20.3 11.58a.5.5 0 0 1 0 .84L7.8 20.5a.5.5 0 0 1-.8-.42V3.9a.5.5 0 0 1 .8-.42l12.5 8.1Z" fill="currentColor"/></svg>',
-    pause: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z" fill="currentColor"/></svg>',
+      ['0 0 16 16', ['M2 2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2v1.9a.5.5 0 0 0 .78.42L8.3 12H14a1 1 0 0 0 1-1V3a1 1 0 0 0-1-1H2Z']],
+    play: ['0 0 24 24', ['M20.3 11.58a.5.5 0 0 1 0 .84L7.8 20.5a.5.5 0 0 1-.8-.42V3.9a.5.5 0 0 1 .8-.42l12.5 8.1Z']],
+    pause: ['0 0 24 24', ['M6 4h4v16H6zM14 4h4v16h-4z']],
     // Skip-back / skip-forward: a filled triangle against a bar, the same
     // solid single-color style as the play/pause glyphs above and SC's own
     // transport controls.
-    prev: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M6 5h2.2v14H6zM19 5.6a.5.5 0 0 0-.78-.42L9.9 11.58a.5.5 0 0 0 0 .84l8.32 6.4a.5.5 0 0 0 .78-.42V5.6Z" fill="currentColor"/></svg>',
-    next: '<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M15.8 5H18v14h-2.2zM5 5.6a.5.5 0 0 1 .78-.42l8.32 6.4a.5.5 0 0 1 0 .84l-8.32 6.4A.5.5 0 0 1 5 18.4V5.6Z" fill="currentColor"/></svg>',
+    prev: ['0 0 24 24', ['M6 5h2.2v14H6zM19 5.6a.5.5 0 0 0-.78-.42L9.9 11.58a.5.5 0 0 0 0 .84l8.32 6.4a.5.5 0 0 0 .78-.42V5.6Z']],
+    next: ['0 0 24 24', ['M15.8 5H18v14h-2.2zM5 5.6a.5.5 0 0 1 .78-.42l8.32 6.4a.5.5 0 0 1 0 .84l-8.32 6.4A.5.5 0 0 1 5 18.4V5.6Z']],
     calendar:
-      '<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M5 1.5a.5.5 0 0 1 1 0V2h4v-.5a.5.5 0 0 1 1 0V2H13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h2v-.5ZM3 6v7h10V6H3Z" fill="currentColor"/></svg>',
+      ['0 0 16 16', ['M5 1.5a.5.5 0 0 1 1 0V2h4v-.5a.5.5 0 0 1 1 0V2H13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h2v-.5ZM3 6v7h10V6H3Z']],
   };
+
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  function icon(name) {
+    const [viewBox, paths] = ICONS[name];
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', viewBox);
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of paths) {
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('fill', 'currentColor');
+      svg.appendChild(path);
+    }
+    return svg;
+  }
 
   // ---------------------------------------------------------------------
   // inline playback -- driven by SoundCloud's own official Widget API
@@ -1936,13 +2083,13 @@
   }
 
   function setPlayButtonIcon(btnEl, isPlaying) {
-    btnEl.innerHTML = isPlaying ? ICONS.pause : ICONS.play;
+    btnEl.replaceChildren(icon(isPlaying ? 'pause' : 'play'));
     btnEl.classList.toggle('sc-filter-playing', isPlaying);
   }
 
   function renderPlayButtonState(btnEl) {
     if (playbackState === 'loading') {
-      btnEl.innerHTML = '<span class="sc-filter-spinner"></span>';
+      btnEl.replaceChildren(el('span', { className: 'sc-filter-spinner' }));
       btnEl.classList.remove('sc-filter-playing');
     } else {
       setPlayButtonIcon(btnEl, playbackState === 'playing');
@@ -2068,23 +2215,39 @@
   // Builds a face pile: overlapping circular avatars of every followed
   // profile that liked this track, leftmost on top, each with a hover
   // tooltip showing that profile's name and when they liked it.
-  function buildLikedByHtml(likedBy, followingsById) {
-    if (!likedBy || !likedBy.length) return '';
-    const items = likedBy
-      .map((entry, idx) => {
+  // Face pile of the followed profiles who liked a track, or null if none.
+  function buildLikedBy(likedBy, followingsById) {
+    if (!likedBy || !likedBy.length) return null;
+    return el(
+      'div',
+      { className: 'sc-filter-liked-by' },
+      likedBy.map((entry, idx) => {
         const profile = followingsById.get(entry.profileId);
         const avatarUrl = profile && profile.avatar_url ? safeUrl(profile.avatar_url.replace('-large', '-t50x50')) : '';
-        const profileName = escapeHtml(profile ? profile.username : 'Unknown');
+        const profileName = profile ? profile.username : 'Unknown';
         const likedDateStr = entry.likedAt ? formatDateDMY(entry.likedAt) : '';
-        return `
-          <span class="sc-filter-liked-by-avatar" style="z-index:${likedBy.length - idx};">
-            ${avatarUrl ? `<img src="${avatarUrl}" alt="" loading="lazy" />` : '<span class="sc-filter-liked-by-fallback"></span>'}
-            <span class="sc-filter-tooltip">${profileName}${likedDateStr ? ` &middot; liked ${likedDateStr}` : ''}</span>
-          </span>
-        `;
+        const avatar = el(
+          'span',
+          { className: 'sc-filter-liked-by-avatar' },
+          avatarUrl
+            ? el('img', { src: avatarUrl, alt: '', loading: 'lazy' })
+            : el('span', { className: 'sc-filter-liked-by-fallback' }),
+          el('span', { className: 'sc-filter-tooltip' }, `${profileName || ''}${likedDateStr ? ` \u00b7 liked ${likedDateStr}` : ''}`)
+        );
+        avatar.style.zIndex = String(likedBy.length - idx);
+        return avatar;
       })
-      .join('');
-    return `<div class="sc-filter-liked-by">${items}</div>`;
+    );
+  }
+
+  // One stat in a track row: icon, short count, exact count as the tooltip.
+  function trackStat(iconName, count, noun) {
+    return el(
+      'li',
+      { title: `${(count || 0).toLocaleString('en')} ${noun}` },
+      icon(iconName),
+      el('span', null, formatCount(count))
+    );
   }
 
   function renderResults() {
@@ -2110,9 +2273,9 @@
     } else {
       countEl.textContent = `${shown} of ${totalLoaded} track(s) match filters`;
     }
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
     if (totalLoaded > 0 && pageState.results.length === 0) {
-      listEl.innerHTML = '<div class="sc-filter-empty-state">No tracks match the current filters.</div>';
+      listEl.append(el('div', { className: 'sc-filter-empty-state' }, 'No tracks match the current filters.'));
       syncPlayingRow();
       return;
     }
@@ -2127,44 +2290,61 @@
       const artwork = safeUrl((t.artwork_url || (t.user && t.user.avatar_url) || '').replace('-large', '-t120x120'));
       const userUrl = safeUrl(t.user && t.user.permalink_url) || '#';
       const trackUrl = safeUrl(t.permalink_url) || '#';
-      const username = escapeHtml((t.user && t.user.username) || '');
-      const title = escapeHtml(t.title || 'Untitled');
+      const username = (t.user && t.user.username) || '';
+      const title = t.title || 'Untitled';
       const uploadedAt = formatDateDMY(t.created_at);
       const postedAt = formatDateDMY(getTrackPostedDate(t));
-      const likedByHtml = buildLikedByHtml(t._likedBy, followingsById);
+      const likedBy = buildLikedBy(t._likedBy, followingsById);
+      const playBtn = el('button', { type: 'button', className: 'sc-filter-play-btn', title: 'Play', 'aria-label': 'Play' }, icon('play'));
 
-      li.innerHTML = `
-        <div class="sc-filter-track-badge">
-          <span class="sc-filter-track-artwork">
-            ${artwork ? `<img src="${artwork}" alt="" loading="lazy" />` : ''}
-            <button type="button" class="sc-filter-play-btn" title="Play" aria-label="Play">${ICONS.play}</button>
-          </span>
-          <div class="sc-filter-track-content">
-            <div class="sc-filter-track-titleblock">
-              <a href="${userUrl}" target="_blank" rel="noopener" class="sc-filter-track-username">${username}</a>
-              <a href="${trackUrl}" target="_blank" rel="noopener" class="sc-filter-track-title" title="${title}">${title}</a>
-            </div>
-            <div class="sc-filter-track-metaline">
-              <span>${formatDuration(t.duration)} &middot; posted
-                <span class="sc-filter-tooltip-wrap">${postedAt}${
-                  uploadedAt
-                    ? `<span class="sc-filter-tooltip">uploaded ${uploadedAt}</span>`
-                    : ''
-                }</span>
-              </span>
-              ${likedByHtml ? `<span class="sc-filter-liked-by-label">&middot; liked by</span>${likedByHtml}` : ''}
-            </div>
-            <ul class="sc-filter-track-stats" aria-label="Track stats">
-              <li title="${(t.playback_count || 0).toLocaleString('en')} plays">${ICONS.plays}<span>${formatCount(t.playback_count)}</span></li>
-              <li title="${(t.likes_count || 0).toLocaleString('en')} likes">${ICONS.likes}<span>${formatCount(t.likes_count)}</span></li>
-              <li title="${(t.reposts_count || 0).toLocaleString('en')} reposts">${ICONS.reposts}<span>${formatCount(t.reposts_count)}</span></li>
-              <li title="${(t.comment_count || 0).toLocaleString('en')} comments">${ICONS.comments}<span>${formatCount(t.comment_count)}</span></li>
-            </ul>
-          </div>
-        </div>
-      `;
+      li.append(
+        el(
+          'div',
+          { className: 'sc-filter-track-badge' },
+          el(
+            'span',
+            { className: 'sc-filter-track-artwork' },
+            artwork && el('img', { src: artwork, alt: '', loading: 'lazy' }),
+            playBtn
+          ),
+          el(
+            'div',
+            { className: 'sc-filter-track-content' },
+            el(
+              'div',
+              { className: 'sc-filter-track-titleblock' },
+              el('a', { href: userUrl, target: '_blank', rel: 'noopener', className: 'sc-filter-track-username' }, username),
+              el('a', { href: trackUrl, target: '_blank', rel: 'noopener', className: 'sc-filter-track-title', title }, title)
+            ),
+            el(
+              'div',
+              { className: 'sc-filter-track-metaline' },
+              el(
+                'span',
+                null,
+                `${formatDuration(t.duration)} \u00b7 posted `,
+                el(
+                  'span',
+                  { className: 'sc-filter-tooltip-wrap' },
+                  postedAt,
+                  uploadedAt && el('span', { className: 'sc-filter-tooltip' }, `uploaded ${uploadedAt}`)
+                )
+              ),
+              likedBy && [el('span', { className: 'sc-filter-liked-by-label' }, '\u00b7 liked by'), likedBy]
+            ),
+            el(
+              'ul',
+              { className: 'sc-filter-track-stats', 'aria-label': 'Track stats' },
+              trackStat('plays', t.playback_count, 'plays'),
+              trackStat('likes', t.likes_count, 'likes'),
+              trackStat('reposts', t.reposts_count, 'reposts'),
+              trackStat('comments', t.comment_count, 'comments')
+            )
+          )
+        )
+      );
 
-      li.querySelector('.sc-filter-play-btn').addEventListener('click', (e) => {
+      playBtn.addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
         togglePlay(t);

@@ -127,11 +127,16 @@ its stylesheet source, not guessed:
 ## Building HTML
 
 Track titles, genres, tags and descriptions are written by any uploader, so
-treat them as hostile. Everything interpolated into an `innerHTML` template goes
-through `escapeHtml()`, which also escapes quotes, so it is safe inside
-attributes. URLs for `href`/`src` go through `safeUrl()` (https only, escaped).
-Don't go back to the `textContent` → `innerHTML` trick for escaping: it doesn't
-escape quotes.
+treat them as hostile. **No HTML strings anywhere:** every element is built with
+`el(tag, attrs, ...children)` and SVG icons with `icon(name)` (both in
+`content.js`). Children given as strings become text nodes and attributes go
+through `setAttribute`, so uploader text can only ever be text. URLs for
+`href`/`src` still go through `safeUrl()` (https only; anything else becomes
+`''` or `'#'`).
+
+Don't reintroduce `innerHTML`, `insertAdjacentHTML` or
+`createContextualFragment` (the linter flags them). `DOMParser` is *not* flagged
+but is the same thing in other clothes, so don't use it either.
 
 ## Browser / CSS gotchas
 
@@ -158,9 +163,9 @@ escape quotes.
   {required: ["none"]}` is mandatory for new extensions.
 - `strict_min_version` is 140.0. Firefox for Android only supports that key from
   142, which causes the one compatibility warning.
-- Last validation: 0 errors, 9 warnings (8 × `UNSAFE_VAR_ASSIGNMENT` for
-  `innerHTML` in `content.js`, plus the Android one). Escaping does **not** silence the
-  `innerHTML` warnings; only `createElement`/`textContent` does.
+- Last validation: 0 errors, 1 warning (the Android one). The 9
+  `UNSAFE_VAR_ASSIGNMENT` warnings for `innerHTML` are gone since the switch to
+  DOM building (escaping alone had not silenced them).
 - Lint: `npx web-ext lint --source-dir src`
 - Package: `npx web-ext build --source-dir src --artifacts-dir .output/firefox_mv3 --overwrite-dest`
   writes `.output/firefox_mv3/soundcloud_custom_feed-<version>.zip` with the manifest at the
@@ -183,16 +188,9 @@ escape quotes.
 
 ## Open items (none blocking)
 
-1. **Before going listed on AMO: review every `innerHTML`.** The 8
-   `UNSAFE_VAR_ASSIGNMENT` warnings (all in `content.js`) don't block unlisted
-   signing, but a listed release gets a human review that checks every flagged
-   `innerHTML`, and may ask for fixes or a justification. Uploader text now goes
-   through `escapeHtml()` and URLs through `safeUrl()`. The cleanest answer is
-   still building the rows with `createElement`/`textContent`, which removes the
-   warnings altogether.
-2. The reconnect button also likes the current track. Accepted deliberately (see
+1. The reconnect button also likes the current track. Accepted deliberately (see
    above).
-3. The nav watcher polls every 2 s for the life of the tab. This is
+2. The nav watcher polls every 2 s for the life of the tab. This is
    **necessary**, because it injects the entry point. It costs about 0.0085 ms
    per tick (about 15 ms CPU per hour). Don't optimise it away. The location
    watcher is already limited to while the page is open.
