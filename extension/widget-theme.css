@@ -1,0 +1,157 @@
+/* Dark theme for the embedded SC.Widget player (w.soundcloud.com).
+   See manifest.json: injected as a content script CSS file (not JS-built),
+   matched to *://w.soundcloud.com/* with all_frames:true, so the browser
+   itself guarantees this applies before the widget's own styles render --
+   no JS execution/timing involved at all.
+
+   These are the widget's real, authored background classes -- confirmed by
+   reading its actual inline stylesheet source directly, not by trusting a
+   screenshot (this dev environment's forced-dark-mode setting was quietly
+   repainting earlier test screenshots and would have been misleading). */
+.g-background-default,
+.sc-background-light,
+.sc-background-white {
+  background-color: #1e1e1e !important;
+}
+
+#widget {
+  color: #eee !important;
+  /* Real authored rule is `.widget{border:1px solid #e5e5e5}` -- a light
+     gray border meant for a white background, which reads as a bright
+     white outline against our dark theme. */
+  border-color: #333 !important;
+}
+
+/* `.g-shadow-inset{box-shadow:inset 0 0 0 1px hsla(0,0%,100%,.5)}` -- a
+   semi-transparent white inset ring, same light-background assumption as
+   the border above. It's on #widget itself, contributing to the same
+   "white border" look. */
+.g-shadow-inset {
+  box-shadow: none !important;
+}
+
+/* Buy/Like/Follow buttons all share this base class, authored as a plain
+   white button (background:#fff, border:#e5e5e5, color:#333) with no
+   dark-mode variant. */
+.sc-button {
+  background-color: #1e1e1e !important;
+  border-color: #333 !important;
+  color: #eee !important;
+}
+
+.sc-button:hover {
+  border-color: #555 !important;
+  color: #eee !important;
+}
+
+/* The Like / "Buy on Beatport" buttons are icon-only: the glyph is a base64
+   PNG on a ::before pseudo-element, not text or an SVG we can recolor. Those
+   PNGs are monochrome dark gray (~rgb(71,71,71)) drawn for SC's light button,
+   so on our dark button they were essentially invisible. Inverting turns them
+   into light gray, which suits the dark background.
+
+   The :not() guards matter: the "liked" state (.sc-button-selected /
+   .sc-button-active) uses SC's orange, and inverting a colored icon would
+   shift its hue instead of just brightening it -- so those states are left
+   exactly as SoundCloud draws them. */
+.sc-button:not(.sc-button-selected):not(.sc-button-active)::before {
+  filter: invert(1) !important;
+}
+
+a,
+a:visited {
+  color: #4da3ff !important;
+}
+
+/* The track title link (.title__h2.sc-truncate) was inheriting the generic
+   blue link color + the widget's own thin 15px font above, which looked
+   out of place. Match it to how track titles look in our own results list
+   (.sc-filter-track-title in styles.css): #eee, 14px, weight 500. This rule
+   needs to be at least as specific as the generic `a` rule above (both are
+   !important, so specificity -- not source order -- decides the winner). */
+a.title__h2,
+a.title__h2:visited {
+  color: #eee !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 18px !important;
+  /* The widget authors this as `font-family:Inter,sans-serif`, which reads
+     visibly different right next to our own list rows below. Match
+     #sc-filter-overlay's font stack in styles.css exactly. */
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif !important;
+}
+
+/* Same hover behavior as .sc-filter-track-title in styles.css. */
+a.title__h2:hover {
+  color: #ff5500 !important;
+}
+
+/* Artist name link (.title__h1, class "sc-link-medium" -> authored #666 on
+   a light background) was also getting swept up by the generic `a` rule
+   above and turning blue. Match .sc-filter-track-username from styles.css
+   instead: #999, 11px, brightening to #ccc on hover. */
+a.title__h1,
+a.title__h1:visited {
+  color: #999 !important;
+  font-size: 11px !important;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif !important;
+}
+
+a.title__h1:hover {
+  color: #ccc !important;
+}
+
+/* "SoundCloud privacy policy" text/link pinned to the bottom-left corner. */
+.privacyPolicy {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------------
+   Disconnected state. widget-auth.js puts .sc-filter-widget-unauthed on
+   <html> when the embed player holds no valid OAuth token (see that file for
+   why it expires hourly). Hide SoundCloud's own action buttons and show a
+   single "disconnected" button in their place.
+
+   Deliberately targets every child of the button group rather than
+   .sc-button-like / .sc-button-buy by name: the Like button only exists in an
+   authorised session, so its exact class can't be confirmed from an
+   unauthenticated page, and this way naming changes can't leave a stale
+   button visible next to the indicator.
+   ------------------------------------------------------------------------ */
+html.sc-filter-widget-unauthed .soundHeader__buttons > *:not(.sc-filter-disconnected-btn) {
+  display: none !important;
+}
+
+/* Hidden unless the unauthed class is present, so it never shows up alongside
+   the real buttons -- including in the brief moment before widget-auth.js has
+   evaluated the token. */
+.sc-filter-disconnected-btn {
+  display: none;
+}
+
+/* Matches .sc-button-small's 22px height and the icon buttons' 25px width, so
+   it occupies the same footprint as the buttons it stands in for. Colors come
+   from the .sc-button rules above. */
+html.sc-filter-widget-unauthed .sc-filter-disconnected-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 22px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sc-filter-disconnected-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+}
+
+/* `.g-text-shadow{text-shadow:0 1px 0 hsla(0,0%,100%,.9)}` -- an emboss
+   effect meant for dark text on a light background, applied to both the
+   title and artist links. On our dark background it shows up as a white
+   halo/glow around the text. */
+.g-text-shadow {
+  text-shadow: none !important;
+}

@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "SoundCloud Custom Feed",
+  "version": "1.0.0",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "soundcloud-custom-feed@fabianheck",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    }
+  },
+  "description": "Adds a \"Custom Feed\" page to soundcloud.com for filtering tracks liked by profiles you follow (AND/OR), with saveable filter presets, inline playback, and one-click playlist saving.",
+  "permissions": ["storage"],
+  "host_permissions": [
+    "*://soundcloud.com/*",
+    "*://api-v2.soundcloud.com/*",
+    "*://a-v2.sndcdn.com/*",
+    "*://w.soundcloud.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": ["*://soundcloud.com/*"],
+      "js": ["content.js"],
+      "css": ["styles.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["*://w.soundcloud.com/*"],
+      "js": ["widget-auth.js"],
+      "css": ["widget-theme.css"],
+      "run_at": "document_start",
+      "all_frames": true
+    }
+  ]
+}

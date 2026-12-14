@@ -1,0 +1,1105 @@
+/* While our page is open (class toggled on <html> by togglePage()), hide
+   SoundCloud's own content so nothing bleeds through -- previously things
+   like the track page's comment form were still visible/interactive behind
+   us, and the page kept its own scrollbar alongside ours.
+
+   `.l-container.l-content` is the direct child of #app that wraps ALL page
+   content; SC's fixed header and .playControls bar are siblings of it, not
+   children, so both stay visible and usable. Deliberately not targeting
+   `.l-fluid-fixed` -- that's a nested layout class whose presence varies by
+   page type, whereas .l-content is SC's consistent outer content wrapper.
+
+   Our overlay is appended to <body> (outside #app), so it's unaffected. */
+.sc-filter-page-open .l-container.l-content {
+  display: none !important;
+}
+
+/* Removes SC's page scrollbar while our page is open, leaving only the
+   results list's own scrollbar. */
+.sc-filter-page-open,
+.sc-filter-page-open body {
+  overflow: hidden !important;
+}
+
+#sc-filter-overlay {
+  display: none;
+  position: fixed;
+  /* top is set dynamically in JS to sit right below SC's own fixed header,
+     so that header (with its logo, search, and our nav item) stays visible
+     and usable while this page is open. 64px is just a pre-JS fallback. */
+  top: 64px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* SoundCloud's own chrome uses z-index 1000 (header), 1001 (play bar), and
+     1100 (dropdown menus like the avatar/account menu) -- confirmed live.
+     We only need to sit above ordinary page content (which has no explicit
+     z-index), so staying low here lets those dropdowns/menus render on top
+     of us exactly like they do on any other SC page, instead of getting
+     hidden underneath us. */
+  z-index: 2;
+  background: #121212;
+  color: #eeeeee;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+  flex-direction: column;
+  /* Applies to every scrollable area on this page at once, because
+     scrollbar-color is an inherited property -- so the results list, the
+     controls column and the profile list all pick it up from here rather than
+     needing their own rule. Thumb colour first, track second: `transparent`
+     drops the track so our own background shows through. Both values are
+     required or Firefox ignores the declaration entirely. */
+  scrollbar-color: #555 transparent;
+}
+
+/* scrollbar-width, unlike scrollbar-color, is NOT an inherited property
+   (verified: a child of an element set to `thin` computes back to `auto`), so it
+   has to be declared on the scrolling elements themselves. Listed explicitly
+   rather than with a wildcard because an id-scoped `*` would outrank the preset
+   rows' own `scrollbar-width: none` and give them visible scrollbars again.
+   Firefox has no numeric width -- only auto | thin | none -- so `thin` is how
+   it gets halved there; the WebKit rules below use an explicit 5px.
+   scrollbar-color is repeated here so these elements don't depend on
+   inheritance either, which a page-level style could otherwise intercept. */
+#sc-filter-overlay .sc-filter-controls,
+#sc-filter-overlay .sc-filter-profile-list,
+#sc-filter-overlay #sc-filter-results-list {
+  scrollbar-width: thin;
+  scrollbar-color: #555 transparent;
+}
+
+/* WebKit/Blink equivalent. These pseudo-elements don't inherit, so this is
+   written as a descendant selector to cover every scrollable element inside our
+   page in one go. The presets rows keep their own `scrollbar-width: none` /
+   `::-webkit-scrollbar { display: none }` and stay hidden -- `display` is only
+   declared there, so nothing here overrides it. */
+#sc-filter-overlay ::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+  background: transparent;
+}
+
+#sc-filter-overlay ::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+#sc-filter-overlay ::-webkit-scrollbar-thumb {
+  background: #555;
+  /* Halved along with the width so the thumb stays fully rounded. */
+  border-radius: 3px;
+}
+
+#sc-filter-overlay ::-webkit-scrollbar-thumb:hover {
+  background: #666;
+}
+
+#sc-filter-overlay .sc-filter-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+#sc-filter-overlay .sc-filter-controls {
+  width: 640px;
+  flex-shrink: 0;
+  padding: 20px;
+  border-right: 1px solid #2a2a2a;
+  overflow-y: auto;
+  display: flex;
+  gap: 24px;
+  /* No align-items override here -- the default (stretch) makes both
+     columns match the height of the taller one, so the border-left below
+     runs the full height of the row instead of stopping partway down. */
+}
+
+.sc-filter-controls-col {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Column flex so #sc-filter-status can be pushed to the bottom of the
+   column with margin-top:auto (see its own rule below). */
+.sc-filter-col-profiles {
+  display: flex;
+  flex-direction: column;
+}
+
+.sc-filter-col-filters {
+  border-left: 1px solid #2a2a2a;
+  padding-left: 24px;
+}
+
+#sc-filter-overlay .sc-filter-field {
+  margin-bottom: 20px;
+}
+
+/* 14px matches the gap .sc-filter-subfield uses between filter sections, and
+   applying it to every section label (not just the filters one) is what keeps
+   the two "Presets" rows -- one under "Profiles you follow", one under
+   "Filters" -- sitting at the same height in both columns. */
+#sc-filter-overlay .sc-filter-field > label {
+  display: block;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #999;
+  margin-bottom: 14px;
+}
+
+#sc-filter-profile-search-wrap {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+#sc-filter-profile-search {
+  flex: 1;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  color: #eee;
+  padding: 6px 8px;
+  border-radius: 4px;
+}
+
+#sc-filter-refresh-followings {
+  background: #1e1e1e;
+  border: 1px solid #333;
+  color: #eee;
+  border-radius: 4px;
+  cursor: pointer;
+  width: 32px;
+}
+
+.sc-filter-profile-list {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid #2a2a2a;
+  border-radius: 4px;
+}
+
+.sc-filter-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.sc-filter-profile-row input[type="checkbox"],
+.sc-filter-mode input[type="radio"] {
+  accent-color: #ff5500;
+}
+
+.sc-filter-profile-row:hover {
+  background: #1e1e1e;
+}
+
+/* Your own profile, always pinned as the first row in the list. It's still
+   distinguished by the italic "(You)" username styling below, so no separator
+   line is needed. */
+.sc-filter-profile-row-me .sc-filter-profile-username {
+  color: #ccc;
+  font-style: italic;
+}
+
+.sc-filter-profile-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #2a2a2a;
+  display: block;
+}
+
+.sc-filter-profile-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sc-filter-profile-username {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sc-filter-mode label {
+  display: block;
+  font-size: 13px;
+  margin-bottom: 8px;
+  cursor: pointer;
+}
+
+.sc-filter-primary-btn {
+  background: #e04d00;
+  border: none;
+  color: #fff;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-weight: 600;
+  cursor: pointer;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: background 0.15s ease;
+}
+
+/* Narrower than the full-width default, centered in the profiles column.
+   align-self is what does the centering: the column is a flex container, so
+   margin auto isn't needed -- and an explicit width already opts the button
+   out of the container's default stretch. */
+#sc-filter-load {
+  width: 40%;
+  align-self: center;
+}
+
+.sc-filter-primary-btn:hover {
+  background: #ff7433;
+}
+
+.sc-filter-primary-btn:disabled {
+  background: #7a3a1c;
+  cursor: default;
+  opacity: 0.7;
+}
+
+.sc-filter-spinner {
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  border-radius: 50%;
+  display: inline-block;
+  animation: sc-filter-spin 0.7s linear infinite;
+}
+
+/* Author styles normally beat the UA stylesheet's `[hidden] { display: none }`,
+   so without this rule the spinner above would stay visible even when the
+   `hidden` attribute is set. This restores the expected behavior. */
+.sc-filter-spinner[hidden] {
+  display: none;
+}
+
+@keyframes sc-filter-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Status line, pinned to the bottom of the profiles column: margin-top:auto
+   eats all the leftover vertical space above it. flex-shrink:0 (plus no
+   max-height/overflow) means multi-line messages -- notably the saved-playlist
+   URL -- grow the element and stay fully visible rather than being clipped or
+   squashed by the surrounding flex column. word-break wraps long unbroken
+   strings like that URL inside the column instead of overflowing it. */
+#sc-filter-status {
+  margin-top: auto;
+  padding-top: 12px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #aaa;
+  min-height: 32px;
+  line-height: 1.5;
+  word-break: break-word;
+}
+
+.sc-filter-empty-state {
+  color: #888;
+  font-size: 13px;
+  padding: 16px 10px;
+  text-align: center;
+}
+
+/* No padding-top here on purpose: this block is the first thing in the right
+   column, so any top padding would push the "Filters" header below the
+   "Profiles you follow" header in the left column. Both columns now start at
+   the same height. */
+.sc-filter-filters {
+  padding-top: 0;
+}
+
+.sc-filter-subfield {
+  margin-bottom: 14px;
+}
+
+.sc-filter-subfield-label {
+  display: block;
+  font-size: 12px;
+  color: #bbb;
+  margin-bottom: 6px;
+}
+
+.sc-filter-presets {
+  margin-bottom: 20px;
+}
+
+.sc-filter-presets-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* Overrides the block label's own margin-bottom -- inside this flex header
+   row it sits next to the +/- buttons, not stacked above them. */
+.sc-filter-presets-header .sc-filter-subfield-label {
+  margin-bottom: 0;
+}
+
+.sc-filter-presets-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.sc-filter-preset-icon-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid #333;
+  border-radius: 4px;
+  background: #1e1e1e;
+  color: #ccc;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sc-filter-preset-icon-btn:hover:not(:disabled) {
+  border-color: #ff5500;
+  color: #ff5500;
+}
+
+.sc-filter-preset-icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* Horizontally scrolling row of preset chips. The scrollbar is hidden and
+   replaced with a fading edge (via mask-image) as the "more content this
+   way" hint -- the fade only becomes visible where there's actually
+   content under it, so this works whether or not the chips overflow. */
+.sc-filter-presets-scroll {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, black 16px, black calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, transparent, black 16px, black calc(100% - 16px), transparent);
+}
+
+.sc-filter-presets-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.sc-filter-presets-list {
+  display: flex;
+  gap: 8px;
+  width: max-content;
+  padding: 2px 4px;
+}
+
+.sc-filter-preset-chip {
+  flex-shrink: 0;
+  padding: 5px 12px;
+  border: 1px solid #333;
+  border-radius: 14px;
+  background: #1e1e1e;
+  color: #ccc;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sc-filter-preset-chip:hover {
+  border-color: #555;
+  color: #eee;
+}
+
+.sc-filter-preset-selected {
+  border-color: #ff5500;
+  color: #fff;
+  background: #2a1608;
+}
+
+.sc-filter-range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #666;
+}
+
+.sc-filter-range-row input {
+  flex: 1;
+  min-width: 0;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  color: #eee;
+  padding: 6px 8px;
+  border-radius: 4px;
+}
+
+/* Hides the up/down stepper arrows on the Likes/Plays min-max number
+   inputs. -moz-appearance covers Firefox; the ::-webkit-* rules are
+   included in case this is ever tested in a Chromium-based browser. */
+.sc-filter-range-row input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.sc-filter-range-row input[type="number"]::-webkit-inner-spin-button,
+.sc-filter-range-row input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.sc-filter-date-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.sc-filter-date-input-wrap .sc-filter-date-text {
+  flex: 1;
+  min-width: 0;
+  padding-right: 26px;
+}
+
+/* Only exists so we can call showPicker() on it -- never shown, never
+   focused/typed into directly. Kept in normal layout flow (not display:none)
+   since some browsers won't show a picker for a fully un-rendered element. */
+.sc-filter-date-native-hidden {
+  position: absolute;
+  inset: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+}
+
+.sc-filter-date-picker-btn {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #999;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sc-filter-date-picker-btn:hover {
+  color: #ccc;
+}
+
+.sc-filter-date-picker-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sc-filter-text-input {
+  width: 100%;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  color: #eee;
+  padding: 6px 8px;
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+
+/* Hides the up/down stepper arrows on number inputs (currently just
+   "Max tracks fetched per profile"). -moz-appearance covers Firefox; the
+   ::-webkit-* rules are included too in case this is ever tested in a
+   Chromium-based browser. */
+.sc-filter-text-input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.sc-filter-text-input[type="number"]::-webkit-inner-spin-button,
+.sc-filter-text-input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Firefox draws its default focus ring differently for number inputs than
+   text inputs -- a blue outline plus an extra white inner ring -- which is
+   why "Max tracks fetched per profile" looked inconsistent with the plain
+   text fields. Give every filter input the same explicit, minimal focus
+   style instead of relying on the browser default. */
+.sc-filter-text-input:focus,
+.sc-filter-range-row input:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: #555;
+}
+
+/* Genre suggestions under the genre field. Deliberately in normal flow rather
+   than absolutely positioned: the controls column scrolls (overflow-y: auto),
+   and this is its last field, so an overlay would be clipped at the column's
+   bottom edge. In flow it simply extends the column instead. */
+.sc-filter-genre-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sc-filter-genre-suggestions[hidden] {
+  display: none;
+}
+
+.sc-filter-genre-suggestion {
+  padding: 4px 10px;
+  border: 1px solid #333;
+  border-radius: 12px;
+  background: #1e1e1e;
+  color: #ccc;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sc-filter-genre-suggestion:hover {
+  border-color: #ff5500;
+  color: #fff;
+}
+
+.sc-filter-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+  color: #ccc;
+}
+
+#sc-filter-overlay .sc-filter-results {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Only this scrolls -- the embedded player, track count/sort row, and save
+   row above it (all siblings in normal flow, not flex-growing) stay put. */
+#sc-filter-results-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Holds the real SC.Widget iframe (injected at runtime by the main-world
+   bridge in content.js, once the first track is played). Empty/collapsed
+   until then. */
+.sc-filter-embedded-player {
+  flex-shrink: 0;
+  margin-bottom: 16px;
+}
+
+.sc-filter-embedded-player iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 4px;
+}
+
+#sc-filter-results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.sc-filter-results-count-sort {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.sc-filter-results-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #999;
+}
+
+.sc-filter-results-sort select {
+  background: #1e1e1e;
+  border: 1px solid #333;
+  color: #eee;
+  padding: 5px 8px;
+  border-radius: 4px;
+}
+
+/* Result limit, sitting immediately right of the sort dropdown and matching
+   its fill, border, and padding so the pair reads as one control group.
+   Narrow, since it only ever holds a small number. */
+.sc-filter-limit-input {
+  /* Sized to just fit the "Limit" placeholder: measured at 27.5px of text plus
+     16px padding and 2px borders = 46px, rounded up for the caret.
+     font-size/family are set explicitly rather than left to the browser's
+     default control font, so that measurement holds in every browser instead
+     of only the one it was taken in. */
+  width: 48px;
+  font-size: 12px;
+  font-family: inherit;
+  background: #1e1e1e;
+  border: 1px solid #333;
+  color: #eee;
+  padding: 5px 8px;
+  border-radius: 4px;
+  box-sizing: border-box;
+  /* Stepper arrows hidden, as on the other number inputs in this UI. */
+  -moz-appearance: textfield;
+}
+
+.sc-filter-limit-input::-webkit-inner-spin-button,
+.sc-filter-limit-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.sc-filter-limit-input:focus {
+  outline: none;
+  box-shadow: none;
+  border-color: #555;
+}
+
+/* Previous/next transport buttons, sitting just left of the continuous-
+   playback checkbox. Styled as a joined pill segment to read as one control
+   pair rather than two loose buttons, reusing the same #1e1e1e fill and #333
+   border as the sort dropdown next to them so the header row stays coherent.
+   Rounded outer corners / square inner ones mirror how SoundCloud groups its
+   own adjacent buttons (.sc-button-group-pill). */
+.sc-filter-skip-controls {
+  display: flex;
+  margin-left: 4px;
+}
+
+.sc-filter-skip-btn {
+  width: 30px;
+  /* Matches the measured height of the sort <select> beside it (28px), so the
+     header row's controls line up rather than looking slightly undersized. */
+  height: 28px;
+  padding: 0;
+  border: 1px solid #333;
+  background: #1e1e1e;
+  color: #999;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 0.1s ease, border-color 0.1s ease;
+}
+
+.sc-filter-skip-btn:first-child {
+  border-radius: 14px 0 0 14px;
+}
+
+/* Collapses the doubled 1px border where the two buttons meet. */
+.sc-filter-skip-btn:last-child {
+  border-radius: 0 14px 14px 0;
+  margin-left: -1px;
+}
+
+.sc-filter-skip-btn:hover {
+  color: #ff5500;
+  border-color: #555;
+  /* Lifts the hovered button's border above its neighbour's, so the shared
+     edge highlights cleanly instead of being half-covered. */
+  z-index: 1;
+}
+
+.sc-filter-skip-btn:active {
+  background: #262626;
+}
+
+.sc-filter-skip-btn svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+
+.sc-filter-continuous-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sc-filter-save {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* In-page prompt replacement (askForText in content.js).
+   Appended inside #sc-filter-overlay, which carries its own z-index and so
+   forms a stacking context -- meaning the z-index below only orders this
+   against OUR content (the liked-by face pile tooltips reach 1000), and the
+   backdrop still paints beneath SC's fixed header and play bar no matter how
+   high it goes. That's intentional and consistent with the rest of our page:
+   the dim layer spans the viewport, but SC's own chrome stays usable. */
+.sc-filter-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1200;
+}
+
+.sc-filter-modal {
+  background: #1e1e1e;
+  border: 1px solid #333;
+  border-radius: 6px;
+  padding: 20px;
+  width: 380px;
+  max-width: calc(100vw - 40px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+
+.sc-filter-modal-label {
+  display: block;
+  font-size: 13px;
+  color: #ccc;
+  margin-bottom: 10px;
+}
+
+.sc-filter-modal-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: #121212;
+  border: 1px solid #333;
+  color: #eee;
+  padding: 8px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.sc-filter-modal-input:focus {
+  outline: none;
+  border-color: #ff5500;
+}
+
+.sc-filter-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.sc-filter-modal-cancel {
+  background: transparent;
+  border: 1px solid #333;
+  color: #ccc;
+  padding: 8px 16px;
+  border-radius: 20px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sc-filter-modal-cancel:hover {
+  border-color: #555;
+  color: #eee;
+}
+
+/* Overrides .sc-filter-primary-btn's width:100% so OK sits next to Cancel. */
+.sc-filter-modal-actions .sc-filter-primary-btn {
+  width: auto;
+}
+
+.sc-filter-save .sc-filter-primary-btn {
+  width: auto;
+  white-space: nowrap;
+}
+
+.sc-filter-track-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sc-filter-track-item {
+  border-bottom: 1px solid #222;
+}
+
+.sc-filter-track-item:last-child {
+  border-bottom: none;
+}
+
+.sc-filter-track-badge {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 6px;
+  border-radius: 4px;
+  transition: background 0.1s ease;
+}
+
+.sc-filter-track-badge:hover {
+  background: #191919;
+}
+
+.sc-filter-track-artwork {
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  overflow: hidden;
+  background: #222;
+  display: block;
+  position: relative;
+}
+
+.sc-filter-play-btn {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: rgba(0, 0, 0, 0.45);
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+  padding: 0;
+}
+
+.sc-filter-play-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.sc-filter-play-btn.sc-filter-playing {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.sc-filter-track-badge:hover .sc-filter-play-btn {
+  opacity: 1;
+}
+
+.sc-filter-play-btn .sc-filter-spinner {
+  width: 14px;
+  height: 14px;
+}
+
+.sc-filter-track-artwork img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sc-filter-track-content {
+  min-width: 0;
+  flex: 1;
+}
+
+/* align-items:flex-start rather than the flex default (stretch): as stretched
+   items the two links spanned the full row width, so clicking anywhere to the
+   right of the text still hit the link. Now each one is only as wide as its
+   own text. The max-width:100% on the links below keeps them capped at the
+   container so the ellipsis truncation still works. */
+.sc-filter-track-titleblock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.sc-filter-track-username {
+  color: #999;
+  font-size: 11px;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.sc-filter-track-username:hover {
+  color: #ccc;
+  text-decoration: underline;
+}
+
+/* Without an explicit :visited rule, the browser's own `a:visited` UA style
+   (element + pseudo-class) is MORE specific than our plain class selector
+   above, so a clicked link would silently turn purple/blue once visited.
+   Repeating the same colors here (at matching or higher specificity) keeps
+   these links looking identical whether visited or not, matching how
+   SoundCloud's own track rows behave. */
+.sc-filter-track-username:visited {
+  color: #999;
+}
+
+.sc-filter-track-username:visited:hover {
+  color: #ccc;
+}
+
+.sc-filter-track-title {
+  color: #eee;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.sc-filter-track-title:hover {
+  color: #ff5500;
+}
+
+.sc-filter-track-title:visited {
+  color: #eee;
+}
+
+.sc-filter-track-title:visited:hover {
+  color: #ff5500;
+}
+
+.sc-filter-track-stats {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  line-height: 14px;
+}
+
+.sc-filter-track-stats li {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: #777;
+  font-size: 11px;
+}
+
+.sc-filter-track-stats svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.sc-filter-track-metaline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: #777;
+  font-size: 11px;
+  line-height: 14px;
+  margin: 0;
+}
+
+.sc-filter-liked-by-label {
+  color: #777;
+}
+
+/* Face pile of followed profiles who liked this track, sitting inline in the
+   same row as duration/upload date. Each avatar overlaps the next by 25% of
+   its own width, with the leftmost avatar stacked on top (z-index set inline
+   per-avatar in JS, since default DOM paint order would otherwise put the
+   rightmost/last avatar on top). */
+.sc-filter-liked-by {
+  display: flex;
+  align-items: center;
+}
+
+.sc-filter-liked-by-avatar {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.sc-filter-liked-by-avatar:not(:first-child) {
+  margin-left: -5px; /* 25% of the 20px avatar width */
+}
+
+.sc-filter-liked-by-avatar:hover {
+  z-index: 1000 !important;
+}
+
+.sc-filter-liked-by-avatar img,
+.sc-filter-liked-by-fallback {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #2a2a2a;
+  border: 2px solid #121212;
+  box-sizing: border-box;
+}
+
+/* Shared hover-tooltip bubble style, used both by the liked-by face pile
+   avatars and by the uploaded-date wrapper below. Any ancestor with
+   position:relative that reveals ".sc-filter-tooltip" on :hover gets this
+   same look. */
+.sc-filter-tooltip {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%) translateY(-6px);
+  background: #1e1e1e;
+  border: 1px solid #333;
+  color: #eee;
+  font-size: 11px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.1s ease;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.sc-filter-liked-by-avatar:hover .sc-filter-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Wraps the "uploaded" date text so hovering it reveals the "posted" date
+   tooltip (SC's own track page can show a different date than created_at,
+   e.g. after the uploader replaces the audio file). */
+.sc-filter-tooltip-wrap {
+  position: relative;
+  cursor: default;
+  border-bottom: 1px dotted #555;
+}
+
+.sc-filter-tooltip-wrap:hover .sc-filter-tooltip {
+  opacity: 1;
+  visibility: visible;
+}

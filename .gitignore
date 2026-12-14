@@ -1,0 +1,7 @@
+# Build artefacts (regenerate with zip -r -X from inside extension/)
+*.zip
+
+# Network captures contain live OAuth tokens and session cookies
+*.har
+
+.DS_Store
