@@ -296,6 +296,16 @@
    URL -- grow the element and stay fully visible rather than being clipped or
    squashed by the surrounding flex column. word-break wraps long unbroken
    strings like that URL inside the column instead of overflowing it. */
+/* The "Open playlist" link setStatus() appends after a successful save. */
+#sc-filter-status a {
+  color: #ff5500;
+  text-decoration: none;
+}
+
+#sc-filter-status a:hover {
+  text-decoration: underline;
+}
+
 #sc-filter-status {
   margin-top: auto;
   padding-top: 12px;

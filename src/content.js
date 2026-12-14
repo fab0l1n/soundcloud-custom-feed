@@ -3,11 +3,12 @@
 // full-page view for filtering tracks liked by the profiles you follow
 // (AND/OR), then playing them inline or saving them as a private playlist.
 //
-// Filters cover posted/liked date ranges, like and play counts, duration, and
+// Filters cover the posted date, like and play counts, duration, free text and
 // genre/tag text, and can be stored as named presets. Playback runs through
-// SoundCloud's official Widget API via a main-world bridge (see the "inline
-// playback" section), and all data comes from api-v2 using the logged-in
-// session plus a client_id scraped from SoundCloud's own JS bundles.
+// SoundCloud's official Widget API via widget-bridge.js, a main-world content
+// script (see the "inline playback" section), and all data comes from api-v2
+// using the logged-in session plus a client_id scraped from SoundCloud's own
+// JS bundles.
 
 (function () {
   'use strict';
@@ -115,7 +116,10 @@
     // recovery at all. getClientId() rate-limits itself to one re-scrape per
     // page load, so this stays cheap even when the real cause is something else
     // entirely (an expired oauth_token is now the likelier reason for a 401).
-    if ((res.status === 401 || res.status === 403) && retry) {
+    // Once that re-scrape has been used, a retry would only repeat the same
+    // request with the same key, so later 401/403s (e.g. a DataDome block)
+    // are returned straight away instead of costing a second request.
+    if ((res.status === 401 || res.status === 403) && retry && !clientIdRescrapedThisSession) {
       await getClientId(true);
       return apiRequest(path, options, false);
     }
@@ -387,20 +391,21 @@
   // slow persistent recheck in case the observer's target itself gets swapped
   // out for a new element.
   function startNavWatcher() {
-    if (injectNavButton()) {
-      if (navContainer) {
-        new MutationObserver(() => injectNavButton()).observe(navContainer, { childList: true });
-      }
-    }
-    let containerObserver = null;
+    // One observer, moved to the new <ul> whenever SC replaces it (previously
+    // a second, identical observer was attached on first injection, and
+    // neither followed a replaced <ul>).
+    const containerObserver = new MutationObserver(() => {
+      injectNavButton();
+      if (overlayEl && overlayEl.style.display !== 'none') positionOverlay();
+    });
+    let observedContainer = null;
     const attachContainerObserver = () => {
-      if (containerObserver || !navContainer) return;
-      containerObserver = new MutationObserver(() => {
-        injectNavButton();
-        if (overlayEl && overlayEl.style.display !== 'none') positionOverlay();
-      });
+      if (!navContainer || navContainer === observedContainer) return;
+      containerObserver.disconnect();
       containerObserver.observe(navContainer, { childList: true });
+      observedContainer = navContainer;
     };
+    injectNavButton();
     attachContainerObserver();
     // Runs for the life of the tab by necessity: this is what puts the "Custom
     // Feed" item in SC's nav, so it has to keep working while our page is
@@ -605,10 +610,21 @@
     if (overlayEl && overlayEl.style.display !== 'none') positionOverlay();
   });
 
+  // Safe for both text content and quoted attribute values. The earlier
+  // textContent -> innerHTML trick only escaped & < >, not quotes, so an
+  // uploader-chosen track title or genre containing `"` could close a
+  // title="..." / data-genre="..." attribute and add attributes of its own.
+  const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function escapeHtml(str) {
-    const div = document.createElement('div');
-    div.textContent = str == null ? '' : String(str);
-    return div.innerHTML;
+    return (str == null ? '' : String(str)).replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]);
+  }
+
+  // For URLs from the API that go into href/src: only https is allowed (so a
+  // `javascript:` value can never become a link), and the result is escaped
+  // like any other attribute value. Returns '' for anything else.
+  function safeUrl(url) {
+    const s = url == null ? '' : String(url);
+    return /^https:\/\//i.test(s) ? escapeHtml(s) : '';
   }
 
   // The track's own page shows `display_date` ("posted"), which can drift
@@ -1511,11 +1527,22 @@
   // ("Fetching likes for X..."), errors, and the save-playlist result. The
   // null guard is kept deliberately so a future markup change can't turn
   // every call site into a crash.
-  function setStatus(msg, isError) {
+  //
+  // `link` ({ href, text }) appends a clickable link after the message. Built
+  // with DOM calls, and only for https URLs, so API values never become markup.
+  function setStatus(msg, isError, link) {
     const el = overlayEl.querySelector('#sc-filter-status');
     if (!el) return;
     el.textContent = msg;
     el.style.color = isError ? '#ff6666' : '#aaaaaa';
+    if (link && /^https:\/\//i.test(String(link.href || ''))) {
+      const a = document.createElement('a');
+      a.href = link.href;
+      a.textContent = link.text || link.href;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      el.appendChild(a);
+    }
   }
 
   async function loadFollowings(forceRefresh) {
@@ -1558,9 +1585,9 @@
         const isMe = u.id === pageState.meId;
         const row = document.createElement('label');
         row.className = isMe ? 'sc-filter-profile-row sc-filter-profile-row-me' : 'sc-filter-profile-row';
-        const avatar = (u.avatar_url || '').replace('-large', '-t50x50');
+        const avatar = safeUrl((u.avatar_url || '').replace('-large', '-t50x50'));
         row.innerHTML = `
-          <input type="checkbox" data-id="${u.id}" ${pageState.selectedIds.has(u.id) ? 'checked' : ''}/>
+          <input type="checkbox" data-id="${escapeHtml(u.id)}"${pageState.selectedIds.has(u.id) ? 'checked' : ''}/>
           <span class="sc-filter-profile-avatar">${avatar ? `<img src="${avatar}" alt="" loading="lazy" />` : ''}</span>
           <span class="sc-filter-profile-username">${escapeHtml(u.username)}${isMe ? ' (You)' : ''}</span>
         `;
@@ -1831,22 +1858,28 @@
   // is the documented, supported way third parties are meant to embed a
   // SoundCloud player: https://developers.soundcloud.com/docs/api/html5-widget
   //
-  // Manifest V3 content scripts can only load local files, and this page's
-  // widget script (https://w.soundcloud.com/player/api.js) can't be fetched
-  // as text to bundle locally (blocked at every layer tried). So instead we
-  // inject a small bridge into the PAGE's own JS world (main world, not our
-  // isolated content-script world) that loads the widget script live from
-  // SoundCloud's CDN -- exactly like any site embedding a SC player would --
-  // and drives a single hidden iframe + one SC.Widget instance for the
-  // entire page. Our isolated-world code below talks to that bridge purely
-  // via window.postMessage, since the two worlds don't share globals.
+  // The widget itself is driven by widget-bridge.js, a content script that
+  // runs in the page's MAIN world (see manifest.json): the API is a remote
+  // script that can't be bundled, and it needs page globals this isolated
+  // world can't see. The two talk purely via window.postMessage.
   // ---------------------------------------------------------------------
-  const WIDGET_BRIDGE_MARKER_ID = 'sc-filter-bridge-installed';
+  // Must match the constant of the same name in widget-bridge.js.
   const WIDGET_BRIDGE_TARGET = 'sc-filter-widget-bridge';
 
-  let bridgeReady = false;
+  let bridgeListening = false;
   let currentPlayingTrackId = null;
+  let currentPlayingUrl = null;
+  // The visible play button of the current track, or null when its row isn't
+  // rendered. Re-found after every render (see syncPlayingRow), because
+  // renderResults() replaces every row.
   let currentPlayingBtn = null;
+  // 'loading' | 'playing' | 'paused' | null -- what the current track's button
+  // should show, kept here so a freshly rendered row can show it too.
+  let playbackState = null;
+  // Whether the current load came from auto-advance (a track finishing)
+  // rather than a click. Decides what a widget error does: skip ahead when
+  // nobody clicked, open the track on SoundCloud when someone did.
+  let currentLoadIsAuto = false;
 
   // The play queue is a frozen snapshot of pageState.results taken at the
   // moment a track is manually played -- not a live reference to whatever
@@ -1861,123 +1894,45 @@
   let playQueue = [];
   let playQueueIndex = -1;
 
-  function injectMainWorldBridge() {
-    if (document.getElementById(WIDGET_BRIDGE_MARKER_ID)) return;
-    const marker = document.createElement('meta');
-    marker.id = WIDGET_BRIDGE_MARKER_ID;
-    document.head.appendChild(marker);
-
-    const script = document.createElement('script');
-    script.textContent = `(function () {
-      function ensureSdkLoaded() {
-        return new Promise((resolve, reject) => {
-          if (window.SC && window.SC.Widget) return resolve();
-          const s = document.createElement('script');
-          s.src = 'https://w.soundcloud.com/player/api.js';
-          s.onload = () => resolve();
-          s.onerror = () => reject(new Error('failed to load SC widget API script'));
-          document.head.appendChild(s);
-        });
-      }
-
-      let widget = null;
-
-      // Shared with every subsequent widget.load() call below, not just the
-      // very first iframe embed -- SC's load(url, options) does NOT inherit
-      // display settings from the original embed URL, it resets anything
-      // left unspecified back to the widget's own defaults (artwork/user/
-      // like/buy all shown). Without repeating these on every load, track 1
-      // (built via buildSrc) looked different from every track after it.
-      const WIDGET_DISPLAY_OPTS = {
-        auto_play: true,
-        visual: false,
-        show_artwork: true,
-        show_user: true,
-        show_comments: false,
-        show_reposts: false,
-        show_teaser: false,
-        sharing: false,
-        download: false,
-        buying: true,
-        liking: true,
-      };
-
-      function buildSrc(trackUrl) {
-        const params = new URLSearchParams({ url: trackUrl });
-        Object.entries(WIDGET_DISPLAY_OPTS).forEach(([key, value]) => {
-          params.set(key, String(value));
-        });
-        return 'https://w.soundcloud.com/player/?' + params.toString();
-      }
-
-      function post(type, payload) {
-        window.postMessage({ source: '${WIDGET_BRIDGE_TARGET}', type: type, payload: payload }, '*');
-      }
-
-      async function createWidget(trackUrl) {
-        await ensureSdkLoaded();
-        const iframe = document.createElement('iframe');
-        iframe.id = 'sc-filter-widget-iframe';
-        iframe.setAttribute('allow', 'autoplay');
-        // Visible now, sized like a normal compact SC embed. The isolated
-        // content script and this main-world script share the same DOM, so
-        // targeting the container by id works fine across the two JS realms.
-        iframe.style.cssText = 'width:100%;height:120px;border:0;display:block;';
-        iframe.src = buildSrc(trackUrl);
-        const container = document.getElementById('sc-filter-embedded-player') || document.body;
-        container.appendChild(iframe);
-        widget = window.SC.Widget(iframe);
-        widget.bind(window.SC.Widget.Events.READY, () => post('ready'));
-        widget.bind(window.SC.Widget.Events.PLAY, () => post('play'));
-        widget.bind(window.SC.Widget.Events.PAUSE, () => post('pause'));
-        widget.bind(window.SC.Widget.Events.FINISH, () => post('finish'));
-        widget.bind(window.SC.Widget.Events.ERROR, () => post('error'));
-      }
-
-      window.addEventListener('message', async (event) => {
-        if (event.source !== window) return;
-        const data = event.data;
-        if (!data || data.target !== '${WIDGET_BRIDGE_TARGET}') return;
-        try {
-          if (data.type === 'load') {
-            if (!widget) await createWidget(data.url);
-            else widget.load(data.url, { ...WIDGET_DISPLAY_OPTS });
-          } else if (data.type === 'toggle') {
-            if (widget) widget.toggle();
-          } else if (data.type === 'pause') {
-            if (widget) widget.pause();
-          }
-        } catch (e) {
-          post('error', { message: e.message });
-        }
-      });
-    })();`;
-    document.documentElement.appendChild(script);
-    script.remove();
-  }
-
   function ensureBridge() {
-    if (bridgeReady) return;
-    bridgeReady = true;
-    injectMainWorldBridge();
+    if (bridgeListening) return;
+    bridgeListening = true;
     window.addEventListener('message', (event) => {
       if (event.source !== window) return;
       const data = event.data;
       if (!data || data.source !== WIDGET_BRIDGE_TARGET) return;
       if (data.type === 'play') {
-        if (currentPlayingBtn) setPlayButtonIcon(currentPlayingBtn, true);
+        setPlaybackState('playing');
       } else if (data.type === 'pause') {
-        if (currentPlayingBtn) setPlayButtonIcon(currentPlayingBtn, false);
+        setPlaybackState('paused');
       } else if (data.type === 'finish') {
         playNextInQueue();
       } else if (data.type === 'error') {
-        // Fall back to opening the track on SC rather than failing silently.
-        if (currentPlayingBtn && currentPlayingBtn.dataset.fallbackUrl) {
-          window.open(currentPlayingBtn.dataset.fallbackUrl, '_blank', 'noopener');
-        }
-        resetPlayButton();
+        handlePlaybackError();
       }
     });
+  }
+
+  function handlePlaybackError() {
+    if (currentLoadIsAuto) {
+      // Nobody clicked, so opening a tab would be unexpected, and without a
+      // recent user gesture the browser would block it as a popup anyway.
+      // Skip the unplayable track (geo-blocked, removed, ...) and carry on.
+      const failed = playQueue[playQueueIndex];
+      if (failed) setStatus(`Skipped a track that couldn't be played: ${failed.title || failed.id}`, true);
+      if (playQueueIndex >= 0 && playQueueIndex + 1 < playQueue.length) {
+        playQueueAt(playQueueIndex + 1, { auto: true });
+      } else {
+        stopQueue();
+      }
+      return;
+    }
+    // Started by a click: fall back to opening the track on SoundCloud rather
+    // than failing silently. The click was moments ago, so it isn't blocked.
+    if (currentPlayingUrl && /^https:\/\//i.test(currentPlayingUrl)) {
+      window.open(currentPlayingUrl, '_blank', 'noopener');
+    }
+    resetPlayButton();
   }
 
   function setPlayButtonIcon(btnEl, isPlaying) {
@@ -1985,10 +1940,46 @@
     btnEl.classList.toggle('sc-filter-playing', isPlaying);
   }
 
+  function renderPlayButtonState(btnEl) {
+    if (playbackState === 'loading') {
+      btnEl.innerHTML = '<span class="sc-filter-spinner"></span>';
+      btnEl.classList.remove('sc-filter-playing');
+    } else {
+      setPlayButtonIcon(btnEl, playbackState === 'playing');
+    }
+  }
+
+  function setPlaybackState(state) {
+    playbackState = state;
+    if (currentPlayingBtn) renderPlayButtonState(currentPlayingBtn);
+  }
+
+  function findPlayButton(trackId) {
+    if (trackId == null || !overlayEl) return null;
+    return overlayEl.querySelector(
+      `.sc-filter-track-item[data-track-id="${CSS.escape(String(trackId))}"] .sc-filter-play-btn`
+    );
+  }
+
+  // Called after every render: points currentPlayingBtn at the new row of the
+  // current track (or null if it's filtered out) and shows its state there.
+  function syncPlayingRow() {
+    currentPlayingBtn = findPlayButton(currentPlayingTrackId);
+    if (currentPlayingBtn) renderPlayButtonState(currentPlayingBtn);
+  }
+
   function resetPlayButton() {
     if (currentPlayingBtn) setPlayButtonIcon(currentPlayingBtn, false);
     currentPlayingBtn = null;
     currentPlayingTrackId = null;
+    currentPlayingUrl = null;
+    playbackState = null;
+  }
+
+  function stopQueue() {
+    resetPlayButton();
+    playQueue = [];
+    playQueueIndex = -1;
   }
 
   function postToBridge(msg) {
@@ -1997,24 +1988,22 @@
 
   // Loads and plays whatever sits at `index` in the current queue snapshot.
   // Single code path shared by manual play clicks, the prev/next buttons, and
-  // auto-advance on finish, so all three behave identically.
-  function playQueueAt(index) {
+  // auto-advance on finish, so all three behave identically. `auto` marks
+  // loads nobody clicked for (see handlePlaybackError).
+  function playQueueAt(index, { auto = false } = {}) {
     const track = playQueue[index];
     if (!track) return false;
     playQueueIndex = index;
 
     if (currentPlayingBtn) setPlayButtonIcon(currentPlayingBtn, false);
-
+    currentPlayingTrackId = track.id;
+    currentPlayingUrl = track.permalink_url;
+    currentLoadIsAuto = auto;
     // The target track's row may not currently be rendered (e.g. filters
     // changed after this queue started) -- the audio still plays either
     // way, there's just no row left to show a "now playing" icon on.
-    const btn = overlayEl.querySelector(`.sc-filter-track-item[data-track-id="${track.id}"] .sc-filter-play-btn`);
-    currentPlayingTrackId = track.id;
-    currentPlayingBtn = btn || null;
-    if (btn) {
-      btn.innerHTML = '<span class="sc-filter-spinner"></span>';
-      btn.dataset.fallbackUrl = track.permalink_url;
-    }
+    currentPlayingBtn = findPlayButton(track.id);
+    setPlaybackState('loading');
     postToBridge({ type: 'load', url: track.permalink_url });
     return true;
   }
@@ -2024,12 +2013,10 @@
   // having continuous playback off) just stops and clears the queue.
   function playNextInQueue() {
     if (!pageState.continuousPlayback || playQueueIndex < 0 || playQueueIndex + 1 >= playQueue.length) {
-      resetPlayButton();
-      playQueue = [];
-      playQueueIndex = -1;
+      stopQueue();
       return;
     }
-    playQueueAt(playQueueIndex + 1);
+    playQueueAt(playQueueIndex + 1, { auto: true });
   }
 
   // The prev/next buttons. Deliberately NOT gated on the continuous-playback
@@ -2055,7 +2042,7 @@
     playQueueAt(target);
   }
 
-  function togglePlay(track, btnEl) {
+  function togglePlay(track) {
     ensureBridge();
 
     if (currentPlayingTrackId === track.id) {
@@ -2068,22 +2055,14 @@
     // A genuinely new play click freezes a fresh queue snapshot from
     // whatever's currently displayed, starting at this track.
     playQueue = pageState.results.slice();
-    const index = playQueue.findIndex((t) => t.id === track.id);
-    if (index >= 0) {
-      playQueueAt(index);
-      return;
+    let index = playQueue.findIndex((t) => t.id === track.id);
+    if (index < 0) {
+      // Not in the current results (shouldn't normally happen, since the
+      // clicked row came from them) -- play it on its own.
+      playQueue = [track];
+      index = 0;
     }
-
-    // Not in the current results (shouldn't normally happen, since the clicked
-    // row came from them) -- play it standalone, with no queue to advance.
-    playQueue = [];
-    playQueueIndex = -1;
-    if (currentPlayingBtn) setPlayButtonIcon(currentPlayingBtn, false);
-    btnEl.innerHTML = '<span class="sc-filter-spinner"></span>';
-    btnEl.dataset.fallbackUrl = track.permalink_url;
-    currentPlayingTrackId = track.id;
-    currentPlayingBtn = btnEl;
-    postToBridge({ type: 'load', url: track.permalink_url });
+    playQueueAt(index);
   }
 
   // Builds a face pile: overlapping circular avatars of every followed
@@ -2094,7 +2073,7 @@
     const items = likedBy
       .map((entry, idx) => {
         const profile = followingsById.get(entry.profileId);
-        const avatarUrl = profile && profile.avatar_url ? profile.avatar_url.replace('-large', '-t50x50') : '';
+        const avatarUrl = profile && profile.avatar_url ? safeUrl(profile.avatar_url.replace('-large', '-t50x50')) : '';
         const profileName = escapeHtml(profile ? profile.username : 'Unknown');
         const likedDateStr = entry.likedAt ? formatDateDMY(entry.likedAt) : '';
         return `
@@ -2134,6 +2113,7 @@
     listEl.innerHTML = '';
     if (totalLoaded > 0 && pageState.results.length === 0) {
       listEl.innerHTML = '<div class="sc-filter-empty-state">No tracks match the current filters.</div>';
+      syncPlayingRow();
       return;
     }
 
@@ -2144,7 +2124,9 @@
       const li = document.createElement('li');
       li.className = 'sc-filter-track-item';
       li.dataset.trackId = t.id;
-      const artwork = (t.artwork_url || (t.user && t.user.avatar_url) || '').replace('-large', '-t120x120');
+      const artwork = safeUrl((t.artwork_url || (t.user && t.user.avatar_url) || '').replace('-large', '-t120x120'));
+      const userUrl = safeUrl(t.user && t.user.permalink_url) || '#';
+      const trackUrl = safeUrl(t.permalink_url) || '#';
       const username = escapeHtml((t.user && t.user.username) || '');
       const title = escapeHtml(t.title || 'Untitled');
       const uploadedAt = formatDateDMY(t.created_at);
@@ -2159,8 +2141,8 @@
           </span>
           <div class="sc-filter-track-content">
             <div class="sc-filter-track-titleblock">
-              <a href="${t.user ? t.user.permalink_url : '#'}" target="_blank" rel="noopener" class="sc-filter-track-username">${username}</a>
-              <a href="${t.permalink_url}" target="_blank" rel="noopener" class="sc-filter-track-title" title="${title}">${title}</a>
+              <a href="${userUrl}" target="_blank" rel="noopener" class="sc-filter-track-username">${username}</a>
+              <a href="${trackUrl}" target="_blank" rel="noopener" class="sc-filter-track-title" title="${title}">${title}</a>
             </div>
             <div class="sc-filter-track-metaline">
               <span>${formatDuration(t.duration)} &middot; posted
@@ -2185,14 +2167,21 @@
       li.querySelector('.sc-filter-play-btn').addEventListener('click', (e) => {
         e.preventDefault();
         e.stopPropagation();
-        togglePlay(t, e.currentTarget);
+        togglePlay(t);
       });
 
       ul.appendChild(li);
     });
 
     listEl.appendChild(ul);
+    // Every row was just rebuilt, so the old play button is gone. Point at
+    // the new one and show the current track's state on it.
+    syncPlayingRow();
   }
+
+  // SoundCloud's documented maximum for a playlist. Not yet checked against
+  // what api-v2 actually returns for a longer list.
+  const PLAYLIST_MAX_TRACKS = 500;
 
   async function saveAsPlaylist() {
     // Checked before prompting, so we don't ask for a name only to then refuse
@@ -2204,19 +2193,31 @@
     // In-page dialog, matching how preset naming works. The date-stamped
     // default is pre-filled rather than only applied on empty input, so it's
     // visible and editable instead of being a hidden fallback.
-    const input = await askForText('Playlist name:', `Custom Feed - ${formatDateDMY(new Date())}`);
+    // Cut to the playlist limit up front and say so in the dialog, so the
+    // user can cancel and narrow the filters (or set a Limit) instead.
+    const total = pageState.results.length;
+    const tracks = pageState.results.slice(0, PLAYLIST_MAX_TRACKS);
+    const message =
+      total > PLAYLIST_MAX_TRACKS
+        ? `Playlist name (SoundCloud playlists hold at most ${PLAYLIST_MAX_TRACKS} tracks, so only the first ${PLAYLIST_MAX_TRACKS} of ${total} will be saved):`
+        : 'Playlist name:';
+    const input = await askForText(message, `Custom Feed - ${formatDateDMY(new Date())}`);
     if (input === null) return; // cancelled
     const name = input.trim();
     if (!name) {
       setStatus('Playlist name cannot be empty.', true);
       return;
     }
-    setStatus(`Saving playlist "${name}" with ${pageState.results.length} tracks...`);
+    setStatus(`Saving playlist "${name}" with ${tracks.length} tracks...`);
     try {
-      const trackIds = pageState.results.map((t) => t.id);
+      const trackIds = tracks.map((t) => t.id);
       // Playlists created from this page are always private.
       const playlist = await createPlaylist(name, trackIds, true);
-      setStatus(`Saved! Open it here: ${playlist.permalink_url}`);
+      if (playlist && playlist.permalink_url) {
+        setStatus('Saved! ', false, { href: playlist.permalink_url, text: `Open "${name}"` });
+      } else {
+        setStatus('Saved!');
+      }
     } catch (e) {
       setStatus(`Failed to save playlist: ${e.message}`, true);
     }

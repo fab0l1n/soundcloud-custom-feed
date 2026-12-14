@@ -1,7 +1,10 @@
-# Build artefacts (regenerate with zip -r -X from inside extension/)
+# Release packages (rebuild with web-ext build, see CLAUDE.md)
 *.zip
 
 # Network captures contain live OAuth tokens and session cookies
 *.har
 
 .DS_Store
+
+# Local test packages
+.output/

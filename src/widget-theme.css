@@ -7,14 +7,20 @@
    These are the widget's real, authored background classes -- confirmed by
    reading its actual inline stylesheet source directly, not by trusting a
    screenshot (this dev environment's forced-dark-mode setting was quietly
-   repainting earlier test screenshots and would have been misleading). */
-.g-background-default,
-.sc-background-light,
-.sc-background-white {
+   repainting earlier test screenshots and would have been misleading).
+
+   SCOPING: the manifest injects this file into every w.soundcloud.com frame,
+   including SoundCloud players embedded on other websites. Every rule is
+   therefore prefixed with html.sc-filter-themed, a class widget-auth.js only
+   sets on our own player (identified by its sc_filter_embed URL parameter).
+   Keep that prefix on any rule added here. */
+html.sc-filter-themed .g-background-default,
+html.sc-filter-themed .sc-background-light,
+html.sc-filter-themed .sc-background-white {
   background-color: #1e1e1e !important;
 }
 
-#widget {
+html.sc-filter-themed #widget {
   color: #eee !important;
   /* Real authored rule is `.widget{border:1px solid #e5e5e5}` -- a light
      gray border meant for a white background, which reads as a bright
@@ -26,20 +32,20 @@
    semi-transparent white inset ring, same light-background assumption as
    the border above. It's on #widget itself, contributing to the same
    "white border" look. */
-.g-shadow-inset {
+html.sc-filter-themed .g-shadow-inset {
   box-shadow: none !important;
 }
 
 /* Buy/Like/Follow buttons all share this base class, authored as a plain
    white button (background:#fff, border:#e5e5e5, color:#333) with no
    dark-mode variant. */
-.sc-button {
+html.sc-filter-themed .sc-button {
   background-color: #1e1e1e !important;
   border-color: #333 !important;
   color: #eee !important;
 }
 
-.sc-button:hover {
+html.sc-filter-themed .sc-button:hover {
   border-color: #555 !important;
   color: #eee !important;
 }
@@ -54,12 +60,12 @@
    .sc-button-active) uses SC's orange, and inverting a colored icon would
    shift its hue instead of just brightening it -- so those states are left
    exactly as SoundCloud draws them. */
-.sc-button:not(.sc-button-selected):not(.sc-button-active)::before {
+html.sc-filter-themed .sc-button:not(.sc-button-selected):not(.sc-button-active)::before {
   filter: invert(1) !important;
 }
 
-a,
-a:visited {
+html.sc-filter-themed a,
+html.sc-filter-themed a:visited {
   color: #4da3ff !important;
 }
 
@@ -69,8 +75,8 @@ a:visited {
    (.sc-filter-track-title in styles.css): #eee, 14px, weight 500. This rule
    needs to be at least as specific as the generic `a` rule above (both are
    !important, so specificity -- not source order -- decides the winner). */
-a.title__h2,
-a.title__h2:visited {
+html.sc-filter-themed a.title__h2,
+html.sc-filter-themed a.title__h2:visited {
   color: #eee !important;
   font-size: 14px !important;
   font-weight: 500 !important;
@@ -82,7 +88,7 @@ a.title__h2:visited {
 }
 
 /* Same hover behavior as .sc-filter-track-title in styles.css. */
-a.title__h2:hover {
+html.sc-filter-themed a.title__h2:hover {
   color: #ff5500 !important;
 }
 
@@ -90,19 +96,19 @@ a.title__h2:hover {
    a light background) was also getting swept up by the generic `a` rule
    above and turning blue. Match .sc-filter-track-username from styles.css
    instead: #999, 11px, brightening to #ccc on hover. */
-a.title__h1,
-a.title__h1:visited {
+html.sc-filter-themed a.title__h1,
+html.sc-filter-themed a.title__h1:visited {
   color: #999 !important;
   font-size: 11px !important;
   font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif !important;
 }
 
-a.title__h1:hover {
+html.sc-filter-themed a.title__h1:hover {
   color: #ccc !important;
 }
 
 /* "SoundCloud privacy policy" text/link pinned to the bottom-left corner. */
-.privacyPolicy {
+html.sc-filter-themed .privacyPolicy {
   display: none !important;
 }
 
@@ -118,7 +124,7 @@ a.title__h1:hover {
    unauthenticated page, and this way naming changes can't leave a stale
    button visible next to the indicator.
    ------------------------------------------------------------------------ */
-html.sc-filter-widget-unauthed .soundHeader__buttons > *:not(.sc-filter-disconnected-btn) {
+html.sc-filter-themed.sc-filter-widget-unauthed .soundHeader__buttons > *:not(.sc-filter-disconnected-btn) {
   display: none !important;
 }
 
@@ -132,7 +138,7 @@ html.sc-filter-widget-unauthed .soundHeader__buttons > *:not(.sc-filter-disconne
 /* Matches .sc-button-small's 22px height and the icon buttons' 25px width, so
    it occupies the same footprint as the buttons it stands in for. Colors come
    from the .sc-button rules above. */
-html.sc-filter-widget-unauthed .sc-filter-disconnected-btn {
+html.sc-filter-themed.sc-filter-widget-unauthed .sc-filter-disconnected-btn {
   display: inline-flex !important;
   align-items: center;
   justify-content: center;
@@ -152,6 +158,6 @@ html.sc-filter-widget-unauthed .sc-filter-disconnected-btn {
    effect meant for dark text on a light background, applied to both the
    title and artist links. On our dark background it shows up as a white
    halo/glow around the text. */
-.g-text-shadow {
+html.sc-filter-themed .g-text-shadow {
   text-shadow: none !important;
 }

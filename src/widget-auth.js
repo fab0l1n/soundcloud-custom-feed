@@ -18,6 +18,18 @@
 (function () {
   'use strict';
 
+  // The manifest injects this script (and widget-theme.css) into EVERY
+  // w.soundcloud.com frame, including SoundCloud players embedded on other
+  // websites. Only our own player carries this query parameter (added in
+  // widget-bridge.js's buildSrc), so everything below is skipped for other embeds.
+  // Read once at document_start, before the widget can rewrite its own URL;
+  // later widget.load() calls happen inside this same document.
+  const EMBED_MARKER = 'sc_filter_embed';
+  const THEMED_CLASS = 'sc-filter-themed';
+  if (!new URLSearchParams(location.search).has(EMBED_MARKER)) return;
+  // widget-theme.css scopes every rule to this class.
+  document.documentElement.classList.add(THEMED_CLASS);
+
   const AUTH_KEY = 'WIDGET::local::auth';
   const UNAUTHED_CLASS = 'sc-filter-widget-unauthed';
   const BTN_CLASS = 'sc-filter-disconnected-btn';

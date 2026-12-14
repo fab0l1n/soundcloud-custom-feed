@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SoundCloud Custom Feed",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "browser_specific_settings": {
     "gecko": {
       "id": "soundcloud-custom-feed@fabianheck",
@@ -24,6 +24,12 @@
       "matches": ["*://soundcloud.com/*"],
       "js": ["content.js"],
       "css": ["styles.css"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["*://soundcloud.com/*"],
+      "js": ["widget-bridge.js"],
+      "world": "MAIN",
       "run_at": "document_idle"
     },
     {

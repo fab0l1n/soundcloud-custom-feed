@@ -36,7 +36,7 @@ Requires Firefox 140 or newer.
 - **Signed build:** the add-on is signed through AMO's unlisted channel, so
   install it from the signed `.xpi`. It has no public listing.
 - **Development:** open `about:debugging` → *This Firefox* → *Load Temporary
-  Add-on…* and pick `extension/manifest.json`.
+  Add-on…* and pick `src/manifest.json`.
 
 ## Privacy
 
@@ -47,7 +47,7 @@ load. Presets stay in local storage until you delete them.
 
 ## Development
 
-`extension/` is the whole add-on. It ships as written, with no build step.
+`src/` is the whole add-on. It ships as written, with no build step.
 Implementation notes (SoundCloud's private API, the embedded player, release
 steps) are in [CLAUDE.md](CLAUDE.md).
 

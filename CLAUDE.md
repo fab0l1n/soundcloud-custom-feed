@@ -11,13 +11,15 @@ no public listing, on purpose.
 ## Layout
 
 ```
-extension/            ← the add-on itself; ships as-is, no build step
+src/                  ← the add-on itself; ships as-is, no build step
   manifest.json
   content.js          ← everything on soundcloud.com (~2300 lines)
+  widget-bridge.js    ← MAIN-world script on soundcloud.com that drives the player
   styles.css          ← the Custom Feed page
   widget-auth.js      ← runs INSIDE the w.soundcloud.com iframe
   widget-theme.css    ← dark theme for that iframe
-README.md             ← user-facing description / AMO text
+README.md             ← user-facing description
+.output/              ← local test packages (git-ignored)
 ```
 
 **No build tooling, keep it that way.** Because the files ship exactly as
@@ -59,10 +61,17 @@ exactly. Capture the real request before theorising.
 
 ## Embedded player (w.soundcloud.com)
 
-Playback uses the official Widget API (`SC.Widget`), not raw stream URLs. MV3
-content scripts can't load remote scripts, so `content.js` injects a small
-bridge into the page's **main world**, which owns the iframe and the widget. The
-content script talks to it via `postMessage`.
+Playback uses the official Widget API (`SC.Widget`), not raw stream URLs. The
+API is a remote script and needs page globals, so `widget-bridge.js` runs in the
+page's **main world** (`"world": "MAIN"` in the manifest, Firefox 128+). It owns
+the iframe and the widget, and `content.js` talks to it only via `postMessage`.
+(It used to be injected as an inline `<script>`, which depended on SoundCloud's
+content security policy allowing that.) The message names and the
+`sc-filter-widget-bridge` target string must match in both files.
+
+- **Playback errors:** if a track fails during auto-advance, it is skipped with a
+  status message. If it fails after a click, the track opens on SoundCloud
+  instead. Opening a tab without a recent click would be blocked as a popup.
 
 - **`widget.load(url, options)` does not inherit display settings** from the
   embed URL; unspecified options reset to defaults. Always pass
@@ -87,6 +96,13 @@ content script talks to it via `postMessage`.
   likes the current track**. The user chose this deliberately after trying the
   alternatives. Don't "fix" it.
 
+- **Our embed is marked** with the `sc_filter_embed=1` URL parameter (added in `widget-bridge.js`'s
+  `buildSrc`). The manifest injects `widget-auth.js` and `widget-theme.css` into
+  *every* w.soundcloud.com frame, including players embedded on other websites.
+  So `widget-auth.js` exits unless the parameter is present, and otherwise sets
+  `html.sc-filter-themed`. Every rule in `widget-theme.css` must be scoped to
+  that class.
+
 ### Dark theme for the widget (`widget-theme.css`)
 
 The widget has no dark mode. The overrides target its *real* classes, read from
@@ -107,6 +123,15 @@ its stylesheet source, not guessed:
 
 **Testing caveat:** a browser's forced/auto dark mode repaints pages *and* skews
 `getComputedStyle`. Verify authored colours from the raw stylesheet text.
+
+## Building HTML
+
+Track titles, genres, tags and descriptions are written by any uploader, so
+treat them as hostile. Everything interpolated into an `innerHTML` template goes
+through `escapeHtml()`, which also escapes quotes, so it is safe inside
+attributes. URLs for `href`/`src` go through `safeUrl()` (https only, escaped).
+Don't go back to the `textContent` → `innerHTML` trick for escaping: it doesn't
+escape quotes.
 
 ## Browser / CSS gotchas
 
@@ -136,22 +161,44 @@ its stylesheet source, not guessed:
 - Last validation: 0 errors, 10 warnings (9 × `UNSAFE_VAR_ASSIGNMENT` for
   `innerHTML`, plus the Android one). Escaping does **not** silence the
   `innerHTML` warnings; only `createElement`/`textContent` does.
-- Lint: `npx web-ext lint --source-dir extension`
-- Package from **inside** `extension/` so the manifest sits at the archive root:
-  `zip -r -X ../soundcloud-custom-feed-<version>.zip .`
+- Lint: `npx web-ext lint --source-dir src`
+- Package: `npx web-ext build --source-dir src --artifacts-dir .output/firefox_mv3 --overwrite-dest`
+  writes `.output/firefox_mv3/soundcloud_custom_feed-<version>.zip` with the manifest at the
+  archive root. (This machine has no `zip` command; web-ext only zips, it doesn't
+  bundle, so the "no build tooling" rule still holds.)
+
+## Local test builds
+
+- For day-to-day testing no package is needed: `about:debugging` → *This
+  Firefox* → *Load Temporary Add-on…* → `src/manifest.json`. It stays loaded
+  until Firefox restarts; click *Reload* there after changing files. It uses the
+  same add-on ID as the signed release, so it replaces an installed copy for
+  that session.
+- Packages for testing go to `.output/firefox_mv3/` (git-ignored; one folder,
+  overwritten each build), built with the
+  `web-ext build` command above.
+- **Is the new build really loaded?** Give test builds a fourth version part
+  (`1.0.0.1`, `.2`, …) so `about:debugging` shows which one runs. Set the final
+  version only for the release commit. Release versions must keep increasing.
 
 ## Open items (none blocking)
 
-1. `permalink_url`, `artwork_url` and `avatar_url` are interpolated **unescaped**
-   into `href`/`src` inside `innerHTML`, while the text next to them is escaped.
-   The values come from SoundCloud's API, so this isn't a live exploit, but it is
-   inconsistent.
-2. Raising `strict_min_version` to 142 would clear the Android warning.
-3. `widget-auth.js` (~line 107) assigns a static SVG constant to `innerHTML`.
-   Building it with DOM calls would drop one lint warning.
-4. The reconnect button also likes the current track. Accepted deliberately (see
+1. **Playlists are capped at 500 tracks** (`PLAYLIST_MAX_TRACKS`), SoundCloud's
+   documented limit. Not yet verified against api-v2: try saving more than 500
+   tracks once, capture the request as a HAR, and adjust if the real limit
+   differs.
+2. **Before going listed on AMO: review every `innerHTML`.** The 9
+   `UNSAFE_VAR_ASSIGNMENT` warnings don't block unlisted signing, but a listed
+   release gets a human review that checks every flagged `innerHTML`, and may ask
+   for fixes or a justification. Uploader text now goes through `escapeHtml()`
+   and URLs through `safeUrl()`. The cleanest answer is still building the rows
+   with `createElement`/`textContent`, which removes the warnings altogether.
+3. Raising `strict_min_version` to 142 would clear the Android warning.
+4. `widget-auth.js` assigns a static SVG constant to `innerHTML` (in
+   `ensureButton`). Building it with DOM calls would drop one lint warning.
+5. The reconnect button also likes the current track. Accepted deliberately (see
    above).
-5. The nav watcher polls every 2 s for the life of the tab. This is
+6. The nav watcher polls every 2 s for the life of the tab. This is
    **necessary**, because it injects the entry point. It costs about 0.0085 ms
    per tick (about 15 ms CPU per hour). Don't optimise it away. The location
    watcher is already limited to while the page is open.
