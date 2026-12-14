@@ -10,7 +10,7 @@
 // drives a single iframe plus one SC.Widget instance for the whole page.
 //
 // content.js talks to it only through window.postMessage:
-//   in:  { target: 'sc-filter-widget-bridge', type: 'load' | 'toggle' | 'pause', url? }
+//   in:  { target: 'sc-filter-widget-bridge', type: 'load' | 'toggle' | 'pause' | 'volume', url?, volume? }
 //   out: { source: 'sc-filter-widget-bridge', type: 'ready' | 'play' | 'pause' | 'finish' | 'error', payload? }
 //
 // Before this was a file of its own, content.js injected the same code as an
@@ -53,6 +53,18 @@
   };
 
   let widget = null;
+  // 0-100. Remembered so it can be applied once the widget exists and again
+  // after each load, rather than relying on the widget to keep it.
+  let volume = 100;
+
+  function applyVolume() {
+    if (widget) widget.setVolume(volume);
+  }
+
+  function takeVolume(value) {
+    const n = Number(value);
+    if (Number.isFinite(n)) volume = Math.min(100, Math.max(0, n));
+  }
 
   function ensureSdkLoaded() {
     return new Promise((resolve, reject) => {
@@ -90,8 +102,14 @@
     const container = document.getElementById('sc-filter-embedded-player') || document.body;
     container.appendChild(iframe);
     widget = window.SC.Widget(iframe);
-    widget.bind(window.SC.Widget.Events.READY, () => post('ready'));
-    widget.bind(window.SC.Widget.Events.PLAY, () => post('play'));
+    widget.bind(window.SC.Widget.Events.READY, () => {
+      applyVolume();
+      post('ready');
+    });
+    widget.bind(window.SC.Widget.Events.PLAY, () => {
+      applyVolume();
+      post('play');
+    });
     widget.bind(window.SC.Widget.Events.PAUSE, () => post('pause'));
     widget.bind(window.SC.Widget.Events.FINISH, () => post('finish'));
     widget.bind(window.SC.Widget.Events.ERROR, () => post('error'));
@@ -103,12 +121,16 @@
     if (!data || data.target !== WIDGET_BRIDGE_TARGET) return;
     try {
       if (data.type === 'load') {
+        if (data.volume != null) takeVolume(data.volume);
         if (!widget) await createWidget(data.url);
         else widget.load(data.url, { ...WIDGET_DISPLAY_OPTS });
       } else if (data.type === 'toggle') {
         if (widget) widget.toggle();
       } else if (data.type === 'pause') {
         if (widget) widget.pause();
+      } else if (data.type === 'volume') {
+        takeVolume(data.volume);
+        applyVolume();
       }
     } catch (e) {
       post('error', { message: e.message });

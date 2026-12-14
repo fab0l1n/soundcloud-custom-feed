@@ -19,6 +19,7 @@
     LIKES_PREFIX: 'sc_filter_likes_cache_',
     PRESETS: 'sc_filter_presets',
     PROFILE_PRESETS: 'sc_filter_profile_presets',
+    VOLUME: 'sc_filter_volume',
   };
 
   const FOLLOWINGS_TTL_MS = 60 * 60 * 1000; // 1 hour
@@ -1482,6 +1483,20 @@
           ),
           el(
             'label',
+            { className: 'sc-filter-volume', title: 'Volume: 100%' },
+            icon('volume'),
+            el('input', {
+              type: 'range',
+              id: 'sc-filter-volume',
+              min: '0',
+              max: '100',
+              step: '1',
+              value: '100',
+              'aria-label': 'Volume',
+            })
+          ),
+          el(
+            'label',
             { className: 'sc-filter-continuous-row' },
             el('input', { type: 'checkbox', id: 'sc-filter-continuous-playback', checked: true }),
             ' Continuous playback'
@@ -1531,6 +1546,11 @@
     overlayEl.querySelector('#sc-filter-save-btn').addEventListener('click', saveAsPlaylist);
     overlayEl.querySelector('#sc-filter-prev').addEventListener('click', () => skipTrack(-1));
     overlayEl.querySelector('#sc-filter-next').addEventListener('click', () => skipTrack(1));
+    const volumeInput = overlayEl.querySelector('#sc-filter-volume');
+    // 'input' fires while dragging, so the change is audible right away;
+    // 'change' fires once on release, which is when it is worth saving.
+    volumeInput.addEventListener('input', () => setVolume(volumeInput.value));
+    volumeInput.addEventListener('change', () => storageSet(STORAGE_KEYS.VOLUME, playerVolume));
 
     const genreInput = overlayEl.querySelector('#sc-filter-genre');
     genreInput.addEventListener('focus', () => {
@@ -1621,6 +1641,9 @@
     overlayEl.querySelector('#sc-filter-preset-add').addEventListener('click', handleAddPreset);
     overlayEl.querySelector('#sc-filter-preset-remove').addEventListener('click', handleRemovePreset);
     loadPresets().then(renderPresets);
+    storageGet(STORAGE_KEYS.VOLUME).then((v) => {
+      if (v != null) setVolume(v);
+    });
 
     overlayEl.querySelector('#sc-filter-profile-preset-add').addEventListener('click', handleAddProfilePreset);
     overlayEl.querySelector('#sc-filter-profile-preset-remove').addEventListener('click', handleRemoveProfilePreset);
@@ -1979,6 +2002,7 @@
     // transport controls.
     prev: ['0 0 24 24', ['M6 5h2.2v14H6zM19 5.6a.5.5 0 0 0-.78-.42L9.9 11.58a.5.5 0 0 0 0 .84l8.32 6.4a.5.5 0 0 0 .78-.42V5.6Z']],
     next: ['0 0 24 24', ['M15.8 5H18v14h-2.2zM5 5.6a.5.5 0 0 1 .78-.42l8.32 6.4a.5.5 0 0 1 0 .84l-8.32 6.4A.5.5 0 0 1 5 18.4V5.6Z']],
+    volume: ['0 0 24 24', ['M4 9.5h3.5L12 5.5v13l-4.5-4H4z', 'M15.5 8.5a5 5 0 0 1 0 7l-1.06-1.06a3.5 3.5 0 0 0 0-4.88zM18 6a8.5 8.5 0 0 1 0 12l-1.06-1.06a7 7 0 0 0 0-9.88z']],
     calendar:
       ['0 0 16 16', ['M5 1.5a.5.5 0 0 1 1 0V2h4v-.5a.5.5 0 0 1 1 0V2H13a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h2v-.5ZM3 6v7h10V6H3Z']],
   };
@@ -2133,6 +2157,27 @@
     window.postMessage(Object.assign({ target: WIDGET_BRIDGE_TARGET }, msg), '*');
   }
 
+  // Player volume, 0-100 as SC.Widget's setVolume() takes it. Kept here as
+  // well as in the bridge because the widget doesn't exist until the first
+  // track plays: every load carries it, and the bridge reapplies it when the
+  // widget becomes ready.
+  let playerVolume = 100;
+
+  function setVolume(value) {
+    const n = Math.round(Number(value));
+    if (!Number.isFinite(n)) return;
+    playerVolume = Math.min(100, Math.max(0, n));
+    const input = overlayEl && overlayEl.querySelector('#sc-filter-volume');
+    if (input) {
+      input.value = String(playerVolume);
+      input.parentElement.title = `Volume: ${playerVolume}%`;
+      // Firefox colours the filled part natively (::-moz-range-progress);
+      // this custom property does the same for other engines.
+      input.style.setProperty('--sc-filter-volume', `${playerVolume}%`);
+    }
+    postToBridge({ type: 'volume', volume: playerVolume });
+  }
+
   // Loads and plays whatever sits at `index` in the current queue snapshot.
   // Single code path shared by manual play clicks, the prev/next buttons, and
   // auto-advance on finish, so all three behave identically. `auto` marks
@@ -2151,7 +2196,7 @@
     // way, there's just no row left to show a "now playing" icon on.
     currentPlayingBtn = findPlayButton(track.id);
     setPlaybackState('loading');
-    postToBridge({ type: 'load', url: track.permalink_url });
+    postToBridge({ type: 'load', url: track.permalink_url, volume: playerVolume });
     return true;
   }
 

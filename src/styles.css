@@ -751,6 +751,86 @@
   display: block;
 }
 
+/* Volume slider beside the prev/next pair. Same #333 track and #ff5500
+   accent as the rest of the header row. Firefox draws the filled part with
+   ::-moz-range-progress; --sc-filter-volume (set by setVolume in content.js)
+   does it for engines without that pseudo-element. */
+.sc-filter-volume {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #999;
+  cursor: pointer;
+}
+
+.sc-filter-volume svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex: none;
+}
+
+.sc-filter-volume input[type='range'] {
+  width: 80px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.sc-filter-volume input[type='range']:focus {
+  outline: none;
+}
+
+.sc-filter-volume input[type='range']::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: #333;
+}
+
+.sc-filter-volume input[type='range']::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px;
+  background: #ff5500;
+}
+
+.sc-filter-volume input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: #ddd;
+}
+
+.sc-filter-volume input[type='range']::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #ff5500 var(--sc-filter-volume, 100%), #333 var(--sc-filter-volume, 100%));
+}
+
+.sc-filter-volume input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border: 0;
+  border-radius: 50%;
+  background: #ddd;
+}
+
+.sc-filter-volume:hover,
+.sc-filter-volume:focus-within {
+  color: #ff5500;
+}
+
+.sc-filter-volume:hover input[type='range']::-moz-range-thumb,
+.sc-filter-volume input[type='range']:focus-visible::-moz-range-thumb {
+  background: #fff;
+}
+
 .sc-filter-continuous-row {
   display: flex;
   align-items: center;
