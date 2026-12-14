@@ -31,10 +31,13 @@ profiles to draw from and which tracks make the cut.
 
 ## Install
 
-Requires Firefox 140 or newer.
+Requires Firefox 142 or newer.
 
-- **Signed build:** the add-on is signed through AMO's unlisted channel, so
-  install it from the signed `.xpi`. It has no public listing.
+- **Signed build:** download
+  [`soundcloud-custom-feed.xpi`](https://github.com/fab0l1n/soundcloud-custom-feed/releases/latest/download/soundcloud-custom-feed.xpi)
+  from the latest release and open it in Firefox. It is signed through AMO's
+  unlisted channel (no public listing) and updates itself from this repo's
+  releases.
 - **Development:** open `about:debugging` → *This Firefox* → *Load Temporary
   Add-on…* and pick `src/manifest.json`.
 

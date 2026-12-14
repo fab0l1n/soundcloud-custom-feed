@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
   "name": "SoundCloud Custom Feed",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "browser_specific_settings": {
     "gecko": {
       "id": "soundcloud-custom-feed@fabianheck",
-      "strict_min_version": "140.0",
+      "strict_min_version": "142.0",
+      "update_url": "https://github.com/fab0l1n/soundcloud-custom-feed/releases/latest/download/updates.json",
       "data_collection_permissions": {
         "required": ["none"]
       }

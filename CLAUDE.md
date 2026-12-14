@@ -5,7 +5,7 @@ Firefox MV3 extension that adds a "Custom Feed" page to soundcloud.com. See
 covers *why* it is built the way it is. Most of it was learned the hard way, so
 read it before "cleaning up" anything that looks odd.
 
-Status: v1.0.1, signed via AMO's **unlisted** channel ("On your own"). It has
+Status: v1.0.3. Signed via AMO's **unlisted** channel ("On your own") and released on GitHub by a workflow (see Release). It has
 no public listing, on purpose.
 
 ## Layout
@@ -19,6 +19,8 @@ src/                  ← the add-on itself; ships as-is, no build step
   widget-auth.js      ← runs INSIDE the w.soundcloud.com iframe
   widget-theme.css    ← dark theme for that iframe
 README.md             ← user-facing description
+.github/workflows/release.yml  ← signs and releases on a version bump (see Release)
+scripts/updates-json.mjs       ← writes updates.json for that workflow; not shipped
 .output/              ← local test packages (git-ignored)
 ```
 
@@ -127,11 +129,16 @@ its stylesheet source, not guessed:
 ## Building HTML
 
 Track titles, genres, tags and descriptions are written by any uploader, so
-treat them as hostile. Everything interpolated into an `innerHTML` template goes
-through `escapeHtml()`, which also escapes quotes, so it is safe inside
-attributes. URLs for `href`/`src` go through `safeUrl()` (https only, escaped).
-Don't go back to the `textContent` → `innerHTML` trick for escaping: it doesn't
-escape quotes.
+treat them as hostile. **No HTML strings anywhere:** every element is built with
+`el(tag, attrs, ...children)` and SVG icons with `icon(name)` (both in
+`content.js`). Children given as strings become text nodes and attributes go
+through `setAttribute`, so uploader text can only ever be text. URLs for
+`href`/`src` still go through `safeUrl()` (https only; anything else becomes
+`''` or `'#'`).
+
+Don't reintroduce `innerHTML`, `insertAdjacentHTML` or
+`createContextualFragment` (the linter flags them). `DOMParser` is *not* flagged
+but is the same thing in other clothes, so don't use it either.
 
 ## Browser / CSS gotchas
 
@@ -152,16 +159,47 @@ escape quotes.
 
 ## Release (AMO)
 
+**Releases are automatic.** Bump `version` in `src/manifest.json` in a PR and
+merge it to `main`. `.github/workflows/release.yml` then:
+
+1. reads the version and stops if tag `v<version>` exists (merges without a
+   bump release nothing). It fails on a four-part test version.
+2. lints, then runs `web-ext sign --channel unlisted --source-dir src`, waiting
+   up to 30 minutes for AMO.
+3. creates tag and GitHub release `v<version>` with
+   `soundcloud-custom-feed-<version>.xpi`, a fixed-name
+   `soundcloud-custom-feed.xpi` (stable `…/releases/latest/download/` link for
+   first installs) and `updates.json`.
+
+Installed copies check `gecko.update_url`
+(`…/releases/latest/download/updates.json`) daily and update from it. 1.0.0 has
+no `update_url`, so a copy of it must install one newer release by hand once.
+
+- Secrets `AMO_JWT_ISSUER` / `AMO_JWT_SECRET` (AMO → Developer Hub → Tools →
+  Manage API Keys) are set per repo; the same key pair is used by
+  `find-steam-games-in-common`. Regenerating it on AMO invalidates the old pair
+  in **both** repos.
+- Signing fails until AMO's current developer agreements are accepted in the
+  Developer Hub.
+- No `--upload-source-code`: nothing is minified or bundled.
+- `update_url` is only allowed for self-distributed (unlisted) add-ons. Lint with
+  `--self-hosted`, or the default listed mode reports it as an error. Going
+  listed would mean removing it.
+- Version history: 1.0.0 signed by hand; 1.0.1 and 1.0.2 were never signed;
+  1.0.3 is the first workflow release.
+
 - Add-on ID `soundcloud-custom-feed@fabianheck` is needed for signing and update
   matching.
 - `browser_specific_settings.gecko.data_collection_permissions:
   {required: ["none"]}` is mandatory for new extensions.
-- `strict_min_version` is 140.0. Firefox for Android only supports that key from
-  142, which causes the one compatibility warning.
-- Last validation: 0 errors, 9 warnings (8 × `UNSAFE_VAR_ASSIGNMENT` for
-  `innerHTML` in `content.js`, plus the Android one). Escaping does **not** silence the
-  `innerHTML` warnings; only `createElement`/`textContent` does.
-- Lint: `npx web-ext lint --source-dir src`
+- `strict_min_version` is 142.0. `data_collection_permissions` needs 140 on
+  desktop but 142 on Firefox for Android; at 140 the linter warned
+  (`KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION`). Raised in 1.0.3 because
+  140/141 are old enough not to matter.
+- Last validation: 0 errors, 0 warnings. The 9
+  `UNSAFE_VAR_ASSIGNMENT` warnings for `innerHTML` are gone since the switch to
+  DOM building (escaping alone had not silenced them).
+- Lint: `npx web-ext lint --self-hosted --source-dir src`
 - Package: `npx web-ext build --source-dir src --artifacts-dir .output/firefox_mv3 --overwrite-dest`
   writes `.output/firefox_mv3/soundcloud_custom_feed-<version>.zip` with the manifest at the
   archive root. (This machine has no `zip` command; web-ext only zips, it doesn't
@@ -183,23 +221,15 @@ escape quotes.
 
 ## Open items (none blocking)
 
-1. **Before going listed on AMO: review every `innerHTML`.** The 8
-   `UNSAFE_VAR_ASSIGNMENT` warnings (all in `content.js`) don't block unlisted
-   signing, but a listed release gets a human review that checks every flagged
-   `innerHTML`, and may ask for fixes or a justification. Uploader text now goes
-   through `escapeHtml()` and URLs through `safeUrl()`. The cleanest answer is
-   still building the rows with `createElement`/`textContent`, which removes the
-   warnings altogether.
-2. The reconnect button also likes the current track. Accepted deliberately (see
+1. The reconnect button also likes the current track. Accepted deliberately (see
    above).
-3. The nav watcher polls every 2 s for the life of the tab. This is
+2. The nav watcher polls every 2 s for the life of the tab. This is
    **necessary**, because it injects the entry point. It costs about 0.0085 ms
    per tick (about 15 ms CPU per hour). Don't optimise it away. The location
    watcher is already limited to while the page is open.
 
 Decided against, don't raise again: verifying the 500-track playlist cap
-(`PLAYLIST_MAX_TRACKS`) against api-v2, and raising `strict_min_version` to 142
-to clear the Android warning.
+(`PLAYLIST_MAX_TRACKS`) against api-v2.
 
 ## Working practices
 
