@@ -43,14 +43,34 @@
   const FAST_CHECK_INTERVAL_MS = 500;
   const FAST_CHECK_DURATION_MS = 30000;
 
-  // "link-off": a chain link with a slash through it.
-  const ICON =
-    '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" ' +
-    'stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/>' +
-    '<path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>' +
-    '<path d="M3 3l18 18"/>' +
-    '</svg>';
+  // "link-off": a chain link with a slash through it. Built with DOM calls
+  // rather than an innerHTML string, which keeps AMO's linter quiet.
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ICON_PATHS = [
+    'M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1',
+    'M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1',
+    'M3 3l18 18',
+  ];
+
+  function createIcon() {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    const attrs = {
+      viewBox: '0 0 24 24',
+      'aria-hidden': 'true',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    };
+    for (const [name, value] of Object.entries(attrs)) svg.setAttribute(name, value);
+    for (const d of ICON_PATHS) {
+      const path = document.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', d);
+      svg.appendChild(path);
+    }
+    return svg;
+  }
 
   // Three-state on purpose:
   //   true  -> token present and still valid
@@ -116,7 +136,7 @@
     btn.className = 'sc-button sc-button-small ' + BTN_CLASS;
     btn.title = 'Not connected to SoundCloud — click to connect (this also likes the current track).';
     btn.setAttribute('aria-label', 'Not connected to SoundCloud — click to connect');
-    btn.innerHTML = ICON;
+    btn.appendChild(createIcon());
 
     // Forwards the click to the widget's own Like button (hidden, not removed),
     // which is what raises SoundCloud's authorise prompt. Only ever targets a

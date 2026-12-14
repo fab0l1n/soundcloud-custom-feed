@@ -5,7 +5,7 @@ Firefox MV3 extension that adds a "Custom Feed" page to soundcloud.com. See
 covers *why* it is built the way it is. Most of it was learned the hard way, so
 read it before "cleaning up" anything that looks odd.
 
-Status: v1.0.0, signed via AMO's **unlisted** channel ("On your own"). It has
+Status: v1.0.1, signed via AMO's **unlisted** channel ("On your own"). It has
 no public listing, on purpose.
 
 ## Layout
@@ -158,8 +158,8 @@ escape quotes.
   {required: ["none"]}` is mandatory for new extensions.
 - `strict_min_version` is 140.0. Firefox for Android only supports that key from
   142, which causes the one compatibility warning.
-- Last validation: 0 errors, 10 warnings (9 × `UNSAFE_VAR_ASSIGNMENT` for
-  `innerHTML`, plus the Android one). Escaping does **not** silence the
+- Last validation: 0 errors, 9 warnings (8 × `UNSAFE_VAR_ASSIGNMENT` for
+  `innerHTML` in `content.js`, plus the Android one). Escaping does **not** silence the
   `innerHTML` warnings; only `createElement`/`textContent` does.
 - Lint: `npx web-ext lint --source-dir src`
 - Package: `npx web-ext build --source-dir src --artifacts-dir .output/firefox_mv3 --overwrite-dest`
@@ -183,25 +183,23 @@ escape quotes.
 
 ## Open items (none blocking)
 
-1. **Playlists are capped at 500 tracks** (`PLAYLIST_MAX_TRACKS`), SoundCloud's
-   documented limit. Not yet verified against api-v2: try saving more than 500
-   tracks once, capture the request as a HAR, and adjust if the real limit
-   differs.
-2. **Before going listed on AMO: review every `innerHTML`.** The 9
-   `UNSAFE_VAR_ASSIGNMENT` warnings don't block unlisted signing, but a listed
-   release gets a human review that checks every flagged `innerHTML`, and may ask
-   for fixes or a justification. Uploader text now goes through `escapeHtml()`
-   and URLs through `safeUrl()`. The cleanest answer is still building the rows
-   with `createElement`/`textContent`, which removes the warnings altogether.
-3. Raising `strict_min_version` to 142 would clear the Android warning.
-4. `widget-auth.js` assigns a static SVG constant to `innerHTML` (in
-   `ensureButton`). Building it with DOM calls would drop one lint warning.
-5. The reconnect button also likes the current track. Accepted deliberately (see
+1. **Before going listed on AMO: review every `innerHTML`.** The 8
+   `UNSAFE_VAR_ASSIGNMENT` warnings (all in `content.js`) don't block unlisted
+   signing, but a listed release gets a human review that checks every flagged
+   `innerHTML`, and may ask for fixes or a justification. Uploader text now goes
+   through `escapeHtml()` and URLs through `safeUrl()`. The cleanest answer is
+   still building the rows with `createElement`/`textContent`, which removes the
+   warnings altogether.
+2. The reconnect button also likes the current track. Accepted deliberately (see
    above).
-6. The nav watcher polls every 2 s for the life of the tab. This is
+3. The nav watcher polls every 2 s for the life of the tab. This is
    **necessary**, because it injects the entry point. It costs about 0.0085 ms
    per tick (about 15 ms CPU per hour). Don't optimise it away. The location
    watcher is already limited to while the page is open.
+
+Decided against, don't raise again: verifying the 500-track playlist cap
+(`PLAYLIST_MAX_TRACKS`) against api-v2, and raising `strict_min_version` to 142
+to clear the Android warning.
 
 ## Working practices
 
