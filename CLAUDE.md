@@ -5,7 +5,7 @@ Firefox MV3 extension that adds a "Custom Feed" page to soundcloud.com. See
 covers *why* it is built the way it is. Most of it was learned the hard way, so
 read it before "cleaning up" anything that looks odd.
 
-Status: v1.0.2. Distributed via AMO's **unlisted** channel ("On your own"); the last signed version is 1.0.0 (1.0.1 was never signed). It has
+Status: v1.0.3. Signed via AMO's **unlisted** channel ("On your own") and released on GitHub by a workflow (see Release). It has
 no public listing, on purpose.
 
 ## Layout
@@ -19,6 +19,8 @@ src/                  ← the add-on itself; ships as-is, no build step
   widget-auth.js      ← runs INSIDE the w.soundcloud.com iframe
   widget-theme.css    ← dark theme for that iframe
 README.md             ← user-facing description
+.github/workflows/release.yml  ← signs and releases on a version bump (see Release)
+scripts/updates-json.mjs       ← writes updates.json for that workflow; not shipped
 .output/              ← local test packages (git-ignored)
 ```
 
@@ -157,6 +159,35 @@ but is the same thing in other clothes, so don't use it either.
 
 ## Release (AMO)
 
+**Releases are automatic.** Bump `version` in `src/manifest.json` in a PR and
+merge it to `main`. `.github/workflows/release.yml` then:
+
+1. reads the version and stops if tag `v<version>` exists (merges without a
+   bump release nothing). It fails on a four-part test version.
+2. lints, then runs `web-ext sign --channel unlisted --source-dir src`, waiting
+   up to 30 minutes for AMO.
+3. creates tag and GitHub release `v<version>` with
+   `soundcloud-custom-feed-<version>.xpi`, a fixed-name
+   `soundcloud-custom-feed.xpi` (stable `…/releases/latest/download/` link for
+   first installs) and `updates.json`.
+
+Installed copies check `gecko.update_url`
+(`…/releases/latest/download/updates.json`) daily and update from it. 1.0.0 has
+no `update_url`, so a copy of it must install one newer release by hand once.
+
+- Secrets `AMO_JWT_ISSUER` / `AMO_JWT_SECRET` (AMO → Developer Hub → Tools →
+  Manage API Keys) are set per repo; the same key pair is used by
+  `find-steam-games-in-common`. Regenerating it on AMO invalidates the old pair
+  in **both** repos.
+- Signing fails until AMO's current developer agreements are accepted in the
+  Developer Hub.
+- No `--upload-source-code`: nothing is minified or bundled.
+- `update_url` is only allowed for self-distributed (unlisted) add-ons. Lint with
+  `--self-hosted`, or the default listed mode reports it as an error. Going
+  listed would mean removing it.
+- Version history: 1.0.0 signed by hand; 1.0.1 and 1.0.2 were never signed;
+  1.0.3 is the first workflow release.
+
 - Add-on ID `soundcloud-custom-feed@fabianheck` is needed for signing and update
   matching.
 - `browser_specific_settings.gecko.data_collection_permissions:
@@ -166,7 +197,7 @@ but is the same thing in other clothes, so don't use it either.
 - Last validation: 0 errors, 1 warning (the Android one). The 9
   `UNSAFE_VAR_ASSIGNMENT` warnings for `innerHTML` are gone since the switch to
   DOM building (escaping alone had not silenced them).
-- Lint: `npx web-ext lint --source-dir src`
+- Lint: `npx web-ext lint --self-hosted --source-dir src`
 - Package: `npx web-ext build --source-dir src --artifacts-dir .output/firefox_mv3 --overwrite-dest`
   writes `.output/firefox_mv3/soundcloud_custom_feed-<version>.zip` with the manifest at the
   archive root. (This machine has no `zip` command; web-ext only zips, it doesn't

@@ -1,0 +1,100 @@
+# Publishes a release whenever main has a src/manifest.json version that hasn't been released yet
+# (so merging a version bump releases it; other merges stop after the check): lints, has
+# addons.mozilla.org sign src/ (unlisted channel), and creates the tag and the GitHub release that
+# installed copies update from (updates.json, see gecko.update_url in the manifest).
+#
+# One-time setup: repository secrets AMO_JWT_ISSUER and AMO_JWT_SECRET, the API credentials from
+# addons.mozilla.org → Developer Hub → Tools → Manage API Keys, and the AMO developer agreements
+# accepted (signing fails until they are).
+#
+# No source-code upload: src/ is neither minified nor bundled, so AMO reviews the files as shipped.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write # create the tag and the release
+
+# One run at a time, so two quick merges can't release the same version twice.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this version released yet?
+        id: version
+        run: |
+          VERSION=$(node -p "require('./src/manifest.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # Test builds use a fourth version part (1.0.2.1); one on main is a mistake, not a release.
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version $VERSION is not a release version (major.minor.patch)"
+            exit 1
+          fi
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+            echo "v$VERSION is already released: nothing to do."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$VERSION is new: releasing it."
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    env:
+      NAME: soundcloud-custom-feed
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Lint
+        # Fails on errors only; the known Android warning doesn't stop the release. --self-hosted
+        # because the manifest has an update_url, which the default (listed) mode rejects.
+        run: npx --yes web-ext@10.8.0 lint --self-hosted --source-dir src
+
+      - name: Sign (unlisted, addons.mozilla.org)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "::error::Secrets AMO_JWT_ISSUER and AMO_JWT_SECRET are not set (see the top of this file)"
+            exit 1
+          fi
+          # Waits up to 30 minutes for Mozilla's signing; unlisted versions usually take a few.
+          npx --yes web-ext@10.8.0 sign \
+            --channel unlisted \
+            --source-dir src \
+            --artifacts-dir signed \
+            --approval-timeout 1800000
+
+      - name: Prepare the release files
+        run: |
+          mkdir release
+          XPI=$(ls signed/*.xpi | head -n 1)
+          cp "$XPI" "release/$NAME-$VERSION.xpi"
+          cp "$XPI" "release/$NAME.xpi" # fixed name: …/releases/latest/download/soundcloud-custom-feed.xpi
+          node scripts/updates-json.mjs "$VERSION" "release/$NAME-$VERSION.xpi" > release/updates.json
+          cat release/updates.json
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Creates the tag v<version> on the merged commit, then the release with all files.
+        run: gh release create "v$VERSION" release/* --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
