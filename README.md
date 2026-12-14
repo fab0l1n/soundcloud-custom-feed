@@ -4,6 +4,11 @@ A Firefox extension that adds a **Custom Feed** page to soundcloud.com. It build
 a feed from the tracks liked by the profiles you follow, and you decide which
 profiles to draw from and which tracks make the cut.
 
+**AI disclosure:** This extension was built with the help of AI tools, which
+wrote most of the code, tests and documentation under the maintainer's
+direction. It may contain mistakes; please report problems as an
+[issue](https://github.com/fab0l1n/soundcloud-custom-feed/issues).
+
 ## Features
 
 - **Combine profiles:** in *OR* mode a track qualifies if any selected profile
