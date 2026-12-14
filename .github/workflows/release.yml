@@ -64,8 +64,8 @@ jobs:
           node-version: 22
 
       - name: Lint
-        # Fails on errors only; the known Android warning doesn't stop the release. --self-hosted
-        # because the manifest has an update_url, which the default (listed) mode rejects.
+        # Fails on errors only (warnings don't stop the release). --self-hosted because the
+        # manifest has an update_url, which the default (listed) mode rejects.
         run: npx --yes web-ext@10.8.0 lint --self-hosted --source-dir src
 
       - name: Sign (unlisted, addons.mozilla.org)

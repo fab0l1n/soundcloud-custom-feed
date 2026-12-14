@@ -31,7 +31,7 @@ profiles to draw from and which tracks make the cut.
 
 ## Install
 
-Requires Firefox 140 or newer.
+Requires Firefox 142 or newer.
 
 - **Signed build:** download
   [`soundcloud-custom-feed.xpi`](https://github.com/fab0l1n/soundcloud-custom-feed/releases/latest/download/soundcloud-custom-feed.xpi)

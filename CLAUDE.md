@@ -192,9 +192,11 @@ no `update_url`, so a copy of it must install one newer release by hand once.
   matching.
 - `browser_specific_settings.gecko.data_collection_permissions:
   {required: ["none"]}` is mandatory for new extensions.
-- `strict_min_version` is 140.0. Firefox for Android only supports that key from
-  142, which causes the one compatibility warning.
-- Last validation: 0 errors, 1 warning (the Android one). The 9
+- `strict_min_version` is 142.0. `data_collection_permissions` needs 140 on
+  desktop but 142 on Firefox for Android; at 140 the linter warned
+  (`KEY_FIREFOX_ANDROID_UNSUPPORTED_BY_MIN_VERSION`). Raised in 1.0.3 because
+  140/141 are old enough not to matter.
+- Last validation: 0 errors, 0 warnings. The 9
   `UNSAFE_VAR_ASSIGNMENT` warnings for `innerHTML` are gone since the switch to
   DOM building (escaping alone had not silenced them).
 - Lint: `npx web-ext lint --self-hosted --source-dir src`
@@ -227,8 +229,7 @@ no `update_url`, so a copy of it must install one newer release by hand once.
    watcher is already limited to while the page is open.
 
 Decided against, don't raise again: verifying the 500-track playlist cap
-(`PLAYLIST_MAX_TRACKS`) against api-v2, and raising `strict_min_version` to 142
-to clear the Android warning.
+(`PLAYLIST_MAX_TRACKS`) against api-v2.
 
 ## Working practices
 
